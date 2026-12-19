@@ -53,6 +53,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val answers: List<Answer> get() = diary.answers
 
     private var knownIds: Set<String>? = null
+    private var lastVersion: String? = null
 
     /** Обновить всё. silent — без индикатора загрузки (фоновый опрос). */
     fun refresh(silent: Boolean = false) {
@@ -60,6 +61,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (!silent) loading = true
             try {
+                // Экономно: сначала спрашиваем версию (несколько байт); если ничего не менялось — не качаем дневник
+                val version = repo.diaryVersion()
+                if (silent && version != null && version == lastVersion && couple != null) return@launch
                 val c = repo.loadCouple()
                 couple = c
                 syncTimezone(c)
@@ -70,6 +74,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 WidgetData.save(g, c, diary)
                 WidgetData.updateAll(g)
+                lastVersion = version
                 loadError = null
             } catch (e: dev.goodmood.data.NeedsUnlockException) {
                 needsUnlock = true
@@ -152,6 +157,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             SyncWorker.cancel(g)
             sb.signOut()
             repo.signOutLocal()
+            lastVersion = null
             needsUnlock = false
             WidgetData.clear(g)
             WidgetData.updateAll(g)

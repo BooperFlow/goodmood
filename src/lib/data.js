@@ -65,8 +65,14 @@ export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange } = {})
   keysRef.current = keys;
   cbs.current = { onRemoteEvent, onProfilesChange };
 
-  const reload = useCallback(async () => {
+  const versionRef = useRef(null);
+
+  /** force=false: сначала спросить версию дневника и ничего не качать, если она не менялась */
+  const reload = useCallback(async (force = true) => {
     try {
+      const { data: version, error: vErr } = await supabase.rpc('diary_version');
+      const v = vErr ? null : version;
+      if (!force && v && v === versionRef.current) return;
       const [entries, details, reactions, answers] = await Promise.all([
         fetchAll('entries', 'id'),
         fetchAll('entry_details', 'entry_id'),
@@ -74,6 +80,7 @@ export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange } = {})
         fetchAll('daily_answers', 'id'),
       ]);
       setRaw(await decryptAll({ entries, details, reactions, answers }, keysRef.current, userId));
+      versionRef.current = v;
       setError(null);
     } catch (e) {
       setError(e);
@@ -110,7 +117,7 @@ export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange } = {})
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        scheduleReload();
+        reload(false);
         cbs.current.onProfilesChange?.();
       }
     };

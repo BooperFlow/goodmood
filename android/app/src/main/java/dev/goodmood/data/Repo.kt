@@ -20,6 +20,10 @@ class Repo(context: Context, val sb: Supabase) {
     @Volatile
     var keys: KeyRing? = null
         private set
+    private var escrowChecked = false
+
+    /** Крошечная «версия дневника»: меняется при любой правке. null — функции нет (старая база) */
+    suspend fun diaryVersion(): String? = runCatching { sb.rpc("diary_version").trim() }.getOrNull()
 
     private val domain get() = BuildConfig.LOGIN_DOMAIN
 
@@ -55,6 +59,7 @@ class Repo(context: Context, val sb: Supabase) {
     fun signOutLocal() {
         vault.clear()
         keys = null
+        escrowChecked = false
         invites.edit().clear().apply()
     }
 
@@ -69,8 +74,11 @@ class Repo(context: Context, val sb: Supabase) {
             sb.update("profiles", mapOf("id" to "eq.$uid"), JSONObject().put("wrapped_personal_key", Crypto.seal(master, it)))
         }
         val couple = me.optStringOrNull("wrapped_couple_key")?.let { Crypto.openBytes(master, it) }
-        if (couple != null && sb.select("key_escrow", mapOf("user_id" to "eq.$uid")).length() == 0) {
-            sb.insert("key_escrow", JSONObject().put("blob", Crypto.sealEscrow(couple, personal)), upsertOn = "user_id")
+        if (couple != null && !escrowChecked) {
+            if (sb.select("key_escrow", mapOf("user_id" to "eq.$uid")).length() == 0) {
+                sb.insert("key_escrow", JSONObject().put("blob", Crypto.sealEscrow(couple, personal)), upsertOn = "user_id")
+            }
+            escrowChecked = true
         }
         val archive = me.optStringOrNull("wrapped_key_archive")?.let { enc ->
             runCatching {

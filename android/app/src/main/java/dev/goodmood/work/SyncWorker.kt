@@ -43,54 +43,63 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val last = prefs.getString("last_check", null)?.let { Instant.parse(it) }
 
         return try {
-            val state = app.repo.loadCouple()
-            val me = state.me
-            val partner = state.partner
+            // Экономно: если версия дневника не менялась — новых записей, реакций и ответов нет
+            val version = app.repo.diaryVersion()
+            val unchanged = version != null && version == prefs.getString("version", null) && last != null
 
-            if (last != null && partner != null) {
-                val since = last.toString()
-                val name = partner.displayName
+            if (!unchanged) {
+                val state = app.repo.loadCouple()
+                val me = state.me
+                val partner = state.partner
+                prefs.edit().putString("me_id", me.id).putString("reminder_time", me.reminderTime).apply()
 
-                // Настроение зашифровано; флаг low_alert автор ставит сам, если разрешил сообщать
-                val newEntries = sb.select("entries", mapOf("user_id" to "eq.${partner.id}", "created_at" to "gt.$since")).objects()
-                val low = newEntries.filter { it.optBoolean("low_alert") }
-                if (low.isNotEmpty() && me.notifyPartnerLow) {
-                    notify(1001, "$name: непростой момент", "Может, написать, обнять или просто побыть рядом?")
-                } else if (newEntries.isNotEmpty() && me.notifyEntries) {
-                    notify(1002, "GoodMood", "Новая запись от $name")
-                }
+                if (last != null && partner != null) {
+                    val since = last.toString()
+                    val name = partner.displayName
 
-                if (me.notifyReactions) {
-                    val reactions = sb.select("reactions", mapOf("user_id" to "eq.${partner.id}", "created_at" to "gt.$since"))
-                        .objects().map { it.toReaction() }
-                    if (reactions.isNotEmpty()) {
-                        notify(1003, name, reactions.joinToString(" ") { reactionEmoji(it.kind) } + " на твою запись")
+                    // Настроение зашифровано; флаг low_alert автор ставит сам, если разрешил сообщать
+                    val newEntries = sb.select("entries", mapOf("user_id" to "eq.${partner.id}", "created_at" to "gt.$since")).objects()
+                    val low = newEntries.filter { it.optBoolean("low_alert") }
+                    if (low.isNotEmpty() && me.notifyPartnerLow) {
+                        notify(1001, "$name: непростой момент", "Может, написать, обнять или просто побыть рядом?")
+                    } else if (newEntries.isNotEmpty() && me.notifyEntries) {
+                        notify(1002, "GoodMood", "Новая запись от $name")
+                    }
+
+                    if (me.notifyReactions) {
+                        val reactions = sb.select("reactions", mapOf("user_id" to "eq.${partner.id}", "created_at" to "gt.$since"))
+                            .objects().map { it.toReaction() }
+                        if (reactions.isNotEmpty()) {
+                            notify(1003, name, reactions.joinToString(" ") { reactionEmoji(it.kind) } + " на твою запись")
+                        }
+                    }
+
+                    val today = Dates.today()
+                    if (me.notifyAnswers && prefs.getString("answer_notified", null) != today &&
+                        app.repo.partnerAnswered(today)
+                    ) {
+                        val iAnswered = sb.select("daily_answers", mapOf("user_id" to "eq.${me.id}", "day" to "eq.$today")).length() > 0
+                        if (!iAnswered) notify(1004, "Вопрос дня", "$name уже ответил(а). Ответь, чтобы увидеть ответ")
+                        prefs.edit().putString("answer_notified", today).apply()
                     }
                 }
-
-                val today = Dates.today()
-                if (me.notifyAnswers && prefs.getString("answer_notified", null) != today &&
-                    app.repo.partnerAnswered(today)
-                ) {
-                    val iAnswered = sb.select("daily_answers", mapOf("user_id" to "eq.${me.id}", "day" to "eq.$today")).length() > 0
-                    if (!iAnswered) notify(1004, "Вопрос дня", "$name уже ответил(а). Ответь, чтобы увидеть ответ")
-                    prefs.edit().putString("answer_notified", today).apply()
-                }
+                runCatching { WidgetData.refreshFromServer(applicationContext) }
+                prefs.edit().putString("version", version).apply()
             }
 
             // Напоминание: если время настало, сегодня ещё не напоминали и записи нет
-            val rt = me.reminderTime
+            val rt = prefs.getString("reminder_time", null)
+            val meId = prefs.getString("me_id", null)
             val today = Dates.today()
-            if (rt != null && prefs.getString("reminded", null) != today &&
+            if (rt != null && meId != null && prefs.getString("reminded", null) != today &&
                 !LocalTime.now().isBefore(LocalTime.parse(rt))
             ) {
-                val hasEntry = sb.select("entries", mapOf("user_id" to "eq.${me.id}", "day" to "eq.$today")).length() > 0
+                val hasEntry = sb.select("entries", mapOf("user_id" to "eq.$meId", "day" to "eq.$today")).length() > 0
                 if (!hasEntry) notify(1005, "Как ты сейчас?", "Пара секунд, чтобы отметить настроение 🌿", GoodMoodApp.CH_REMINDER)
                 prefs.edit().putString("reminded", today).apply()
             }
 
             prefs.edit().putString("last_check", now.toString()).apply()
-            runCatching { WidgetData.refreshFromServer(applicationContext) }
             Result.success()
         } catch (e: Exception) {
             Result.retry()

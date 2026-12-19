@@ -21,7 +21,8 @@ drop function if exists
   public.rewrap_couple_key(text), public.partner_answered(date), public.i_answered(date),
   public.is_partner(uuid), public.my_couple_id(), public.gen_invite_code(),
   public.handle_new_user(), public.goodmood_notify(),
-  public.goodmood_push_url(), public.goodmood_push_secret()
+  public.goodmood_push_url(), public.goodmood_push_secret(),
+  public.diary_version(), public.touch_updated_at()
   cascade;
 
 -- Старые тестовые аккаунты (без них не будет «логин уже занят»)
