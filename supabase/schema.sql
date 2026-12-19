@@ -2,8 +2,11 @@
 -- GoodMood — схема базы данных.
 -- Выполнить ЦЕЛИКОМ один раз: Supabase → SQL Editor → New query → Run.
 --
--- Главный принцип: доступ проверяет сама база (Row Level Security),
--- а не приложение. Приватные записи партнёру физически не отдаются.
+-- Два уровня защиты:
+--  1) Сквозное шифрование: настроение, эмоции, заметки и ответы шифруются
+--     на устройстве (AES-256-GCM). Сервер хранит только шифротекст и не
+--     знает ключей. Поля *_enc / wrapped_* — зашифрованные данные.
+--  2) Row Level Security: даже шифротекст отдаётся только тем, кому можно.
 -- =====================================================================
 
 create extension if not exists pgcrypto with schema extensions;
@@ -15,6 +18,7 @@ create extension if not exists pgcrypto with schema extensions;
 create table public.couples (
   id          uuid primary key default gen_random_uuid(),
   invite_code text unique,                       -- null, когда пара собрана
+  invite_key_enc text,                           -- ключ пары, зашифрованный секретом из кода приглашения
   created_by  uuid references auth.users on delete set null,
   created_at  timestamptz not null default now()
 );
@@ -33,30 +37,34 @@ create table public.profiles (
   notify_answers     boolean not null default true,
   reminder_time      text check (reminder_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
   tz                 text not null default 'UTC',
+  -- Ключи, зашифрованные мастер-ключом пользователя (он есть только на устройстве)
+  wrapped_personal_key text check (char_length(wrapped_personal_key) < 200),
+  wrapped_couple_key   text check (char_length(wrapped_couple_key) < 200),
+  -- Прошлые ключи пары (после выхода из пары), чтобы своя история оставалась читаемой
+  wrapped_key_archive  text check (char_length(wrapped_key_archive) < 5000),
   created_at         timestamptz not null default now()
 );
 
--- Запись: только настроение и видимость. Всё личное — в entry_details.
+-- Запись: зашифрованное настроение и видимость. Детали — в entry_details.
+-- low_alert = true только если автор сам включил «сообщать партнёру, когда мне тяжело»
 create table public.entries (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null default auth.uid() references auth.users on delete cascade,
   day        date not null,
   created_at timestamptz not null default now(),
-  mood       smallint not null check (mood between 1 and 5),
+  mood_enc   text not null check (char_length(mood_enc) < 200),
+  low_alert  boolean not null default false,
   visibility text not null default 'shared'
              check (visibility in ('shared', 'mood_only', 'private'))
 );
 create index entries_user_day on public.entries (user_id, day);
 
--- Детали записи. Партнёр видит их только при visibility = 'shared'.
+-- Детали записи (эмоции, теги, сила, сон, заметка) — одним зашифрованным блоком.
+-- Партнёр получает шифротекст только при visibility = 'shared'.
 create table public.entry_details (
   entry_id    uuid primary key references public.entries on delete cascade,
   user_id     uuid not null default auth.uid() references auth.users on delete cascade,
-  emotions    text[] not null default '{}',
-  tags        text[] not null default '{}',
-  intensity   smallint check (intensity between 1 and 10),
-  sleep_hours numeric(3, 1) check (sleep_hours between 0 and 24),
-  note        text check (char_length(note) <= 5000)
+  data_enc    text not null check (char_length(data_enc) < 30000)
 );
 
 create table public.reactions (
@@ -72,7 +80,7 @@ create table public.daily_answers (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null default auth.uid() references auth.users on delete cascade,
   day        date not null,
-  answer     text not null check (char_length(answer) between 1 and 2000),
+  answer_enc text not null check (char_length(answer_enc) between 1 and 12000),
   created_at timestamptz not null default now(),
   unique (user_id, day)
 );
@@ -143,7 +151,7 @@ end $$;
 -- Пара: создать / присоединиться / выйти
 -- ---------------------------------------------------------------------
 
-create or replace function public.create_couple() returns text
+create or replace function public.create_couple(invite_key_enc text, wrapped_key text) returns text
 language plpgsql security definer set search_path = public as $$
 declare
   code text;
@@ -153,13 +161,38 @@ begin
   if (select couple_id from profiles where id = auth.uid()) is not null then
     raise exception 'Ты уже в паре';
   end if;
+  if char_length(invite_key_enc) > 200 or char_length(wrapped_key) > 200 then raise exception 'Слишком длинный ключ'; end if;
   code := public.gen_invite_code();
-  insert into couples (invite_code, created_by) values (code, auth.uid()) returning id into cid;
-  update profiles set couple_id = cid where id = auth.uid();
+  insert into couples (invite_code, invite_key_enc, created_by)
+    values (code, invite_key_enc, auth.uid()) returning id into cid;
+  update profiles set couple_id = cid, wrapped_couple_key = wrapped_key where id = auth.uid();
   return code;
 end $$;
 
-create or replace function public.join_couple(code text) returns uuid
+-- Новый код приглашения (когда в паре пока один человек)
+create or replace function public.set_invite(invite_key_enc text) returns text
+language plpgsql security definer set search_path = public as $$
+declare
+  cid uuid;
+  code text;
+begin
+  select couple_id into cid from profiles where id = auth.uid();
+  if cid is null then raise exception 'Сначала создай пару'; end if;
+  if (select count(*) from profiles where couple_id = cid) >= 2 then raise exception 'В паре уже двое'; end if;
+  if char_length(invite_key_enc) > 200 then raise exception 'Слишком длинный ключ'; end if;
+  code := public.gen_invite_code();
+  update couples set invite_code = code, invite_key_enc = set_invite.invite_key_enc where id = cid;
+  return code;
+end $$;
+
+-- Получить зашифрованный ключ пары по коду. Расшифровать его можно только
+-- секретной частью кода приглашения, которой у сервера нет.
+create or replace function public.peek_invite(code text) returns text
+language sql stable security definer set search_path = public as $$
+  select invite_key_enc from couples where invite_code = upper(trim(code)) and auth.uid() is not null
+$$;
+
+create or replace function public.join_couple(code text, wrapped_key text) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare
   cid uuid;
@@ -169,12 +202,13 @@ begin
   if (select couple_id from profiles where id = auth.uid()) is not null then
     raise exception 'Ты уже в паре — сначала выйди из текущей';
   end if;
+  if char_length(wrapped_key) > 200 then raise exception 'Слишком длинный ключ'; end if;
   select id into cid from couples where invite_code = upper(trim(code)) for update;
   if cid is null then raise exception 'Код не найден'; end if;
   select count(*) into members from profiles where couple_id = cid;
   if members >= 2 then raise exception 'В этой паре уже двое'; end if;
-  update profiles set couple_id = cid where id = auth.uid();
-  update couples set invite_code = null where id = cid;  -- код одноразовый
+  update profiles set couple_id = cid, wrapped_couple_key = wrapped_key where id = auth.uid();
+  update couples set invite_code = null, invite_key_enc = null where id = cid;  -- код одноразовый
   return cid;
 end $$;
 
@@ -185,20 +219,110 @@ declare
 begin
   select couple_id into cid from profiles where id = auth.uid();
   if cid is null then return; end if;
-  update profiles set couple_id = null where id = auth.uid();
+  update profiles set couple_id = null, wrapped_couple_key = null where id = auth.uid();
   if exists (select 1 from profiles where couple_id = cid) then
-    update couples set invite_code = public.gen_invite_code() where id = cid;
+    update couples set invite_code = null, invite_key_enc = null where id = cid;
   else
     delete from couples where id = cid;
   end if;
 end $$;
 
-revoke execute on function public.create_couple(), public.join_couple(text),
+revoke execute on function public.create_couple(text, text), public.join_couple(text, text),
+  public.set_invite(text), public.peek_invite(text),
   public.leave_couple(), public.partner_answered(date), public.gen_invite_code()
   from public, anon;
-grant execute on function public.create_couple(), public.join_couple(text),
+grant execute on function public.create_couple(text, text), public.join_couple(text, text),
+  public.set_invite(text), public.peek_invite(text),
   public.leave_couple(), public.partner_answered(date)
   to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Восстановление доступа через партнёра
+--
+-- key_escrow: личный ключ, зашифрованный ключом ПАРЫ. Читать его может только
+--   владелец (RLS) — партнёру сервер его не отдаёт. Поэтому прочитать записи
+--   «Только мне» не может ни партнёр в одиночку (нет шифротекста), ни сервер
+--   в одиночку (нет ключа пары).
+-- account_recovery: одноразовый запрос от партнёра. Сервер хранит только хэш
+--   токена и ключ пары, зашифрованный секретом, который знают лишь партнёры.
+-- ---------------------------------------------------------------------
+
+create table public.key_escrow (
+  user_id    uuid primary key default auth.uid() references auth.users on delete cascade,
+  blob       text not null check (char_length(blob) < 200),
+  updated_at timestamptz not null default now()
+);
+
+create table public.account_recovery (
+  user_id     uuid primary key references auth.users on delete cascade,  -- кого восстанавливаем
+  helper_id   uuid not null references auth.users on delete cascade,     -- партнёр, выдавший код
+  token_hash  text not null,
+  payload_enc text not null check (char_length(payload_enc) < 300),
+  expires_at  timestamptz not null,
+  attempts    int not null default 0
+);
+
+-- Партнёр создаёт одноразовый код восстановления (действует 30 минут)
+create or replace function public.start_partner_recovery(token_hash text, payload_enc text) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  partner uuid;
+begin
+  if auth.uid() is null then raise exception 'Нужно войти'; end if;
+  select p.id into partner from profiles p
+   where p.couple_id = public.my_couple_id() and p.id <> auth.uid();
+  if partner is null then raise exception 'В паре пока нет партнёра'; end if;
+  if token_hash !~ '^[0-9a-f]{64}$' then raise exception 'Неверный токен'; end if;
+  insert into account_recovery (user_id, helper_id, token_hash, payload_enc, expires_at)
+  values (partner, auth.uid(), token_hash, payload_enc, now() + interval '30 minutes')
+  on conflict (user_id) do update
+    set helper_id = excluded.helper_id, token_hash = excluded.token_hash,
+        payload_enc = excluded.payload_enc, expires_at = excluded.expires_at, attempts = 0;
+end $$;
+
+-- Вызывается БЕЗ входа: логин + токен из кода партнёра + новый пароль входа.
+-- Меняет пароль, завершает все старые сессии и отдаёт зашифрованные ключи.
+create or replace function public.recover_account(login_email text, auth_token text, new_password text) returns json
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  uid uuid;
+  rec account_recovery%rowtype;
+  escrow text;
+begin
+  select id into uid from auth.users where email = lower(trim(login_email));
+  if uid is null then raise exception 'Код недействителен или устарел'; end if;
+  select * into rec from account_recovery where user_id = uid for update;
+  if rec.user_id is null or rec.expires_at < now() or rec.attempts >= 5 then
+    raise exception 'Код недействителен или устарел';
+  end if;
+  if encode(digest(auth_token, 'sha256'), 'hex') <> rec.token_hash then
+    update account_recovery set attempts = attempts + 1 where user_id = uid;
+    raise exception 'Неверный код восстановления';
+  end if;
+  if char_length(new_password) < 20 then raise exception 'Слишком короткий пароль'; end if;
+
+  update auth.users set encrypted_password = crypt(new_password, gen_salt('bf')), updated_at = now()
+   where id = uid;
+  delete from auth.refresh_tokens where user_id = uid::text;
+  delete from auth.sessions where user_id = uid;
+  delete from account_recovery where user_id = uid;
+  select blob into escrow from key_escrow where user_id = uid;
+  return json_build_object('payload', rec.payload_enc, 'escrow', escrow);
+end $$;
+
+-- После восстановления: сохранить ключ пары, зашифрованный новым мастер-ключом
+create or replace function public.rewrap_couple_key(wrapped_key text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if char_length(wrapped_key) > 200 then raise exception 'Слишком длинный ключ'; end if;
+  update profiles set wrapped_couple_key = wrapped_key where id = auth.uid() and couple_id is not null;
+end $$;
+
+revoke execute on function public.start_partner_recovery(text, text), public.recover_account(text, text, text),
+  public.rewrap_couple_key(text) from public;
+grant execute on function public.rewrap_couple_key(text) to authenticated;
+grant execute on function public.start_partner_recovery(text, text) to authenticated;
+grant execute on function public.recover_account(text, text, text) to anon, authenticated;
 
 -- Профиль создаётся автоматически при регистрации
 create or replace function public.handle_new_user() returns trigger
@@ -224,6 +348,8 @@ alter table public.entry_details      enable row level security;
 alter table public.reactions          enable row level security;
 alter table public.daily_answers      enable row level security;
 alter table public.push_subscriptions enable row level security;
+alter table public.key_escrow         enable row level security;
+alter table public.account_recovery   enable row level security;  -- без политик: только через функции
 
 -- couples: видишь только свою пару; менять — только через функции выше
 create policy couples_select on public.couples
@@ -236,7 +362,8 @@ create policy profiles_update on public.profiles
   for update using (id = auth.uid()) with check (id = auth.uid());
 revoke insert, update, delete on public.profiles from anon, authenticated;
 grant update (name, color, default_visibility, share_low_alerts, notify_partner_low,
-              notify_reactions, notify_entries, notify_answers, reminder_time, tz)
+              notify_reactions, notify_entries, notify_answers, reminder_time, tz,
+              wrapped_personal_key, wrapped_key_archive)
   on public.profiles to authenticated;
 
 -- entries: свои — всегда; партнёра — если не private
@@ -301,6 +428,10 @@ create policy answers_update on public.daily_answers
   for update using (user_id = auth.uid()) with check (user_id = auth.uid());
 create policy answers_delete on public.daily_answers
   for delete using (user_id = auth.uid());
+
+-- key_escrow: только владелец (партнёру — никогда)
+create policy escrow_all on public.key_escrow
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 -- push_subscriptions: только свои
 create policy push_all on public.push_subscriptions

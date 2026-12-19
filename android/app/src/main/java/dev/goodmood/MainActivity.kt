@@ -58,6 +58,7 @@ import dev.goodmood.ui.QuestionScreen
 import dev.goodmood.ui.SettingsScreen
 import dev.goodmood.ui.StatsScreen
 import dev.goodmood.ui.TodayScreen
+import dev.goodmood.ui.UnlockScreen
 import kotlinx.coroutines.delay
 
 enum class Tab(val icon: String, val label: String) {
@@ -72,7 +73,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingIntent.value = intent
-        setContent { GoodMoodTheme { Root(vm, pendingIntent) } }
+        setContent {
+            val dark = when (vm.theme) { "dark" -> true; "light" -> false; else -> androidx.compose.foundation.isSystemInDarkTheme() }
+            LaunchedEffect(dark) {
+                val t = android.graphics.Color.TRANSPARENT
+                val style = if (dark) androidx.activity.SystemBarStyle.dark(t) else androidx.activity.SystemBarStyle.light(t, t)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            GoodMoodTheme(vm.theme) { Root(vm, pendingIntent) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -91,6 +100,7 @@ private fun Root(vm: AppViewModel, pendingIntent: androidx.compose.runtime.Mutab
     when {
         !vm.configured -> NotConfiguredScreen()
         !vm.signedIn -> AuthScreen(vm)
+        vm.needsUnlock -> UnlockScreen(vm)
         else -> SignedIn(vm, pendingIntent)
     }
 }

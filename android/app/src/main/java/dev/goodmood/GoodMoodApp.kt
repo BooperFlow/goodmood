@@ -16,7 +16,7 @@ class GoodMoodApp : Application() {
     override fun onCreate() {
         super.onCreate()
         supabase = Supabase(this)
-        repo = Repo(supabase)
+        repo = Repo(this, supabase)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannels(
             listOf(

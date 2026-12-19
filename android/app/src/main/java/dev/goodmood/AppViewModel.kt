@@ -35,13 +35,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var loadError by mutableStateOf<String?>(null); private set
     var update by mutableStateOf<UpdateInfo?>(null); private set
     var updateProgress by mutableStateOf<Float?>(null); private set
+    var needsUnlock by mutableStateOf(false); private set
+    var recoveryCode by mutableStateOf<String?>(null); private set
+    private val uiPrefs = app.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+    var theme by mutableStateOf(uiPrefs.getString("theme", "system") ?: "system"); private set
+
+    fun setThemeMode(t: String) { theme = t; uiPrefs.edit().putString("theme", t).apply() }
 
     private val messages = Channel<String>(Channel.BUFFERED)
     val messageFlow = messages.receiveAsFlow()
     fun toast(text: String) { messages.trySend(text) }
 
     val userId get() = sb.userId.orEmpty()
-    val email get() = sb.session?.email.orEmpty()
+    val username get() = repo.username()
+    fun savedInvite(code: String?) = repo.savedInvite(code)
     val entries: List<Entry> get() = diary.entries
     val answers: List<Answer> get() = diary.answers
 
@@ -64,6 +71,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 WidgetData.save(g, c, diary)
                 WidgetData.updateAll(g)
                 loadError = null
+            } catch (e: dev.goodmood.data.NeedsUnlockException) {
+                needsUnlock = true
             } catch (e: Exception) {
                 if (sb.session == null) signedIn = false
                 else if (!silent) loadError = e.message
@@ -104,20 +113,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Auth ----------
 
-    suspend fun signIn(email: String, password: String) {
-        sb.signIn(email.trim(), password)
+    // PBKDF2 на 600 000 итераций — считаем в фоне, чтобы не подвисал интерфейс
+    private suspend fun <T> bg(block: suspend () -> T): T = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { block() }
+
+    suspend fun signIn(username: String, password: String) {
+        bg { repo.signIn(username, password) }
         onSignedIn()
     }
 
-    suspend fun signUp(email: String, password: String, name: String): Boolean {
-        val ok = sb.signUp(email.trim(), password, name.trim())
-        if (ok) onSignedIn()
-        return ok
+    suspend fun signUp(username: String, password: String, name: String) {
+        bg { repo.signUp(username, password, name.trim()) }
+        onSignedIn()
     }
 
-    suspend fun resetPassword(email: String) = sb.resetPassword(email.trim())
+    suspend fun unlock(password: String) {
+        bg { repo.unlock(password) }
+        needsUnlock = false
+        refresh()
+    }
+
+    /** @return true, если восстановлены и записи «Только мне» */
+    suspend fun recover(username: String, code: String, newPassword: String): Boolean {
+        val full = bg { repo.recover(username, code, newPassword) }
+        onSignedIn()
+        return full
+    }
 
     private fun onSignedIn() {
+        needsUnlock = false
         signedIn = true
         knownIds = null
         SyncWorker.schedule(g)
@@ -128,6 +151,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             SyncWorker.cancel(g)
             sb.signOut()
+            repo.signOutLocal()
+            needsUnlock = false
             WidgetData.clear(g)
             WidgetData.updateAll(g)
             signedIn = false
@@ -139,15 +164,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Пара ----------
 
     fun createCouple() = act { repo.createCouple() }
-    fun joinCouple(code: String) = act("Вы теперь вместе 💞") { repo.joinCouple(code.trim().uppercase()) }
+    fun newInvite() = act { repo.newInvite() }
+    fun joinCouple(code: String) = act("Вы теперь вместе 💞") { repo.joinCouple(code) }
     fun leaveCouple() = act("Ты вышел(ла) из пары") { repo.leaveCouple() }
+    fun helpPartnerRecover() = act { recoveryCode = repo.helpPartnerRecover() }
 
     // ---------- Записи ----------
 
     fun saveEntry(id: String?, day: String, mood: Int, visibility: String, details: Details, onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
             try {
-                repo.saveEntry(id, day, mood, visibility, details)
+                repo.saveEntry(id, day, mood, visibility, details, couple?.me?.shareLowAlerts == true)
                 toast(if (id != null) "Запись обновлена" else "Записано 🌿")
                 onResult(true)
                 refresh(silent = true)

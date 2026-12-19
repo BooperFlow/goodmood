@@ -154,7 +154,8 @@ class LogMoodAction : ActionCallback {
         val main = Handler(Looper.getMainLooper())
         if (app.supabase.session == null || snap == null) return
         try {
-            app.repo.saveEntry(null, Dates.today(), mood, snap.defaultVisibility, Details())
+            val c = app.repo.loadCouple() // заодно загружает ключи шифрования
+            app.repo.saveEntry(null, Dates.today(), mood, c.me.defaultVisibility, Details(), c.me.shareLowAlerts)
             main.post { Toast.makeText(context, "Записано: ${moodOf(mood.toDouble()).label.lowercase()} 🌿", Toast.LENGTH_SHORT).show() }
             WidgetData.refreshFromServer(context)
         } catch (e: Exception) {

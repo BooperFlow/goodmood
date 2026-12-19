@@ -4,7 +4,9 @@ import { useDiary } from './lib/data.js';
 import { useAutoUpdate } from './lib/updates.js';
 import { reactionEmoji } from './lib/constants.js';
 import { AppCtx, Sheet, Toasts } from './components/ui.jsx';
-import Auth, { NewPassword } from './screens/Auth.jsx';
+import Auth, { Unlock } from './screens/Auth.jsx';
+import { forgetKeys, loadKeys, loadMaster } from './lib/vault.js';
+import { useTheme } from './lib/theme.js';
 import Pairing from './screens/Pairing.jsx';
 import Today from './screens/Today.jsx';
 import Calendar from './screens/Calendar.jsx';
@@ -24,6 +26,7 @@ const TABS = [
 
 export default function App() {
   const update = useAutoUpdate();
+  useTheme();
   return (
     <>
       {configured ? <Root /> : <NotConfigured />}
@@ -51,24 +54,33 @@ function NotConfigured() {
 
 function Root() {
   const [session, setSession] = useState(undefined);
-  const [recovery, setRecovery] = useState(false);
+  const [master, setMaster] = useState(undefined); // undefined — грузим, null — нет ключа на устройстве
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((event, s) => {
-      setSession(s);
-      if (event === 'PASSWORD_RECOVERY') setRecovery(true);
-    });
+    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
 
+  const uid = session?.user?.id;
+  const refreshMaster = useCallback(() => {
+    if (uid) loadMaster(uid).then((k) => setMaster(k ?? null));
+  }, [uid]);
+  useEffect(() => { setMaster(undefined); refreshMaster(); }, [refreshMaster]);
+
+  const logout = useCallback(async () => {
+    await forgetKeys();
+    await supabase.auth.signOut();
+  }, []);
+
   if (session === undefined) return <div className="splash">🌤️</div>;
-  if (recovery) return <NewPassword onDone={() => setRecovery(false)} />;
   if (!session) return <Auth />;
-  return <Main key={session.user.id} user={session.user} />;
+  if (master === undefined) return <div className="splash">🌤️</div>;
+  if (master === null) return <Unlock user={session.user} onDone={refreshMaster} onLogout={logout} />;
+  return <Main key={session.user.id} user={session.user} master={master} logout={logout} />;
 }
 
-function Main({ user }) {
+function Main({ user, master, logout }) {
   const [profile, setProfile] = useState(null);
   const [partner, setPartner] = useState(null);
   const [couple, setCouple] = useState(null);
@@ -79,6 +91,8 @@ function Main({ user }) {
   const [toasts, setToasts] = useState([]);
   const [agreementOpen, setAgreementOpen] = useState(false);
   const [installEvt, setInstallEvt] = useState(null);
+  const [keys, setKeys] = useState(null);
+  const [keyError, setKeyError] = useState(null);
   const partnerRef = useRef(null);
   partnerRef.current = partner;
 
@@ -111,6 +125,17 @@ function Main({ user }) {
 
   useEffect(() => { reloadProfiles(); }, [reloadProfiles]);
 
+  // Ключи расшифровки: пересчитываем, когда в профиле меняются зашифрованные ключи
+  useEffect(() => {
+    if (!profile) return;
+    let cancelled = false;
+    loadKeys(profile, master)
+      .then((k) => { if (!cancelled) { setKeys(k); setKeyError(null); } })
+      .catch((e) => { if (!cancelled) setKeyError(e); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [master, profile?.id, profile?.wrapped_personal_key, profile?.wrapped_couple_key, profile?.wrapped_key_archive]);
+
   const onRemoteEvent = useCallback((table, rec) => {
     const name = partnerRef.current?.name || 'Партнёр';
     if (table === 'entries') toast(`${name}: новая запись`);
@@ -118,7 +143,7 @@ function Main({ user }) {
     if (table === 'daily_answers') toast(`${name} ответил(а) на вопрос дня`);
   }, [toast]);
 
-  const diary = useDiary(profile?.couple_id !== undefined ? user.id : null, { onRemoteEvent, onProfilesChange: reloadProfiles });
+  const diary = useDiary(profile?.couple_id ? user.id : null, keys?.couple ? keys : null, { onRemoteEvent, onProfilesChange: reloadProfiles });
 
   // Договорённости показываем один раз, когда пара собрана
   useEffect(() => {
@@ -132,7 +157,7 @@ function Main({ user }) {
   }, []);
 
   const ctx = useMemo(() => ({
-    user, profile, partner, couple,
+    user, profile, partner, couple, keys, logout,
     entries: diary.entries, answers: diary.answers,
     toast, reloadProfiles, setTab,
     openForm: (f) => setForm(f),
@@ -140,7 +165,7 @@ function Main({ user }) {
     showAgreement: () => setAgreementOpen(true),
     installPrompt: installEvt ? async () => { installEvt.prompt(); await installEvt.userChoice; setInstallEvt(null); } : null,
     appVersion: __APP_VERSION__,
-  }), [user, profile, partner, couple, diary.entries, diary.answers, toast, reloadProfiles, installEvt]);
+  }), [user, profile, partner, couple, keys, logout, diary.entries, diary.answers, toast, reloadProfiles, installEvt]);
 
   if (loadError) {
     return (
@@ -148,13 +173,24 @@ function Main({ user }) {
         <div className="card">
           <p className="error-text">Не удалось загрузить профиль: {humanError(loadError)}</p>
           <button className="btn" onClick={reloadProfiles}>Повторить</button>
-          <button className="link" onClick={() => supabase.auth.signOut()}>Выйти</button>
+          <button className="link" onClick={logout}>Выйти</button>
         </div>
       </div>
     );
   }
-  if (!profile) return <div className="splash">🌤️</div>;
-  if (!profile.couple_id) return <Pairing onPaired={reloadProfiles} onLogout={() => supabase.auth.signOut()} />;
+  if (keyError) {
+    return (
+      <div className="auth">
+        <div className="card">
+          <p className="error-text">Не удалось расшифровать ключи. Возможно, пароль меняли на другом устройстве.</p>
+          <button className="btn" onClick={async () => { await forgetKeys(); location.reload(); }}>Ввести пароль заново</button>
+          <button className="link" onClick={logout}>Выйти</button>
+        </div>
+      </div>
+    );
+  }
+  if (!profile || !keys) return <div className="splash">🌤️</div>;
+  if (!profile.couple_id) return <Pairing keys={keys} onPaired={reloadProfiles} onLogout={logout} />;
 
   const Screen = { today: Today, calendar: Calendar, question: Question, stats: Stats, settings: Settings }[tab] ?? Today;
 
@@ -162,6 +198,7 @@ function Main({ user }) {
     <AppCtx.Provider value={ctx}>
       <main className="app">
         {diary.error && <div className="card error-text">Ошибка загрузки: {humanError(diary.error)}</div>}
+        {diary.failed > 0 && <div className="card hint">🔐 {diary.failed} записей не удалось расшифровать на этом устройстве.</div>}
         {diary.loading ? <div className="splash small">🌤️</div> : <Screen />}
       </main>
 

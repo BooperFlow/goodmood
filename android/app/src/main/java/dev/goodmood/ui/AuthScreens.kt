@@ -55,25 +55,30 @@ fun NotConfiguredScreen() = CenteredColumn {
 
 @Composable
 fun AuthScreen(vm: AppViewModel) {
-    var mode by remember { mutableStateOf("login") }
+    var mode by remember { mutableStateOf("login") } // login | signup | recover
     var name by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var password2 by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var msg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val pwOk = mode == "login" || (password.length >= 8 && password == password2)
 
     fun submit() {
         busy = true; msg = null
         scope.launch {
             try {
                 when (mode) {
-                    "login" -> vm.signIn(email, password)
-                    "signup" -> if (!vm.signUp(email, password, name)) msg = true to "Готово! Подтверди email по ссылке из письма и войди."
-                    else -> { vm.resetPassword(email); msg = true to "Письмо со ссылкой для смены пароля отправлено." }
+                    "login" -> vm.signIn(username, password)
+                    "signup" -> vm.signUp(username, password, name)
+                    else -> if (!vm.recover(username, code, password)) {
+                        vm.toast("Доступ восстановлен. Записи «Только мне» восстановить не удалось: копии ключа не было.")
+                    }
                 }
             } catch (e: Exception) {
-                msg = false to (e.message ?: "Ошибка")
+                msg = e.message ?: "Ошибка"
             } finally {
                 busy = false
             }
@@ -85,27 +90,64 @@ fun AuthScreen(vm: AppViewModel) {
         H1("GoodMood")
         Muted("Дневник эмоций на двоих")
         GmCard {
+            if (mode == "recover") Muted("Попроси партнёра: «Ещё → Помочь партнёру восстановить доступ». Он получит код на 30 минут.", size = 13)
             if (mode == "signup") OutlinedTextField(name, { name = it.take(40) }, label = { Text("Как тебя зовут") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
-            if (mode != "reset") OutlinedTextField(password, { password = it }, label = { Text("Пароль") }, singleLine = true,
+            OutlinedTextField(username, { username = it.take(32) }, label = { Text("Логин") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth())
+            if (mode == "recover") OutlinedTextField(code, { code = it.uppercase() }, label = { Text("Код от партнёра") },
+                placeholder = { Text("ABCD-EFGH-JKLM-NPQR") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(password, { password = it }, label = { Text(if (mode == "recover") "Новый пароль" else "Пароль") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
-            msg?.let { (ok, text) ->
-                Text(text, color = if (ok) androidx.compose.ui.graphics.Color(0xFF2E9C6A) else MaterialTheme.colorScheme.error)
-            }
+            if (mode != "login") OutlinedTextField(password2, { password2 = it }, label = { Text("Пароль ещё раз") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+            if (mode != "login" && password.isNotEmpty() && password.length < 8) Muted("Пароль — минимум 8 символов", size = 12)
+            if (mode != "login" && password2.isNotEmpty() && password != password2) Muted("Пароли не совпадают", size = 12)
+            if (mode == "signup") Muted("🔐 Записи шифруются твоим паролем прямо на телефоне. Сервер их прочитать не может. " +
+                "Если забудешь пароль, вернуть доступ можно только с помощью партнёра.", size = 13)
+            msg?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(
                 onClick = ::submit,
-                enabled = !busy && email.isNotBlank() && (mode == "reset" || password.length >= 6) && (mode != "signup" || name.isNotBlank()),
+                enabled = !busy && username.isNotBlank() && password.isNotEmpty() && pwOk &&
+                    (mode != "signup" || name.isNotBlank()) && (mode != "recover" || code.isNotBlank()),
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             ) {
-                Text(if (busy) "…" else when (mode) { "login" -> "Войти"; "signup" -> "Создать аккаунт"; else -> "Отправить письмо" })
+                Text(if (busy) "Минутку…" else when (mode) { "login" -> "Войти"; "signup" -> "Создать аккаунт"; else -> "Восстановить доступ" })
             }
         }
         if (mode != "login") TextButton({ mode = "login"; msg = null }) { Text("У меня есть аккаунт") }
         if (mode != "signup") TextButton({ mode = "signup"; msg = null }) { Text("Регистрация") }
-        if (mode == "login") TextButton({ mode = "reset"; msg = null }) { Text("Забыли пароль?") }
+        if (mode == "login") TextButton({ mode = "recover"; msg = null }) { Text("Забыл пароль") }
+    }
+}
+
+@Composable
+fun UnlockScreen(vm: AppViewModel) {
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    CenteredColumn {
+        Text("🔐", fontSize = 56.sp, modifier = Modifier.padding(top = 32.dp))
+        H1("Разблокировать")
+        Muted("Введи пароль, чтобы расшифровать дневник на этом телефоне", center = true)
+        GmCard {
+            Text(vm.username, fontWeight = FontWeight.Bold)
+            OutlinedTextField(password, { password = it }, label = { Text("Пароль") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+            msg?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Button(onClick = {
+                busy = true; msg = null
+                scope.launch {
+                    try { vm.unlock(password) } catch (e: Exception) { msg = e.message } finally { busy = false }
+                }
+            }, enabled = !busy && password.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Минутку…" else "Разблокировать") }
+        }
+        TextButton(vm::signOut) { Text("Выйти") }
     }
 }
 
@@ -122,16 +164,38 @@ fun PairingScreen(vm: AppViewModel) {
         Muted("или")
         GmCard {
             OutlinedTextField(
-                code, { code = it.uppercase().filter(Char::isLetterOrDigit).take(6) },
-                label = { Text("Код приглашения") }, singleLine = true,
-                textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, letterSpacing = 6.sp),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                code, { code = it.uppercase() },
+                label = { Text("Код приглашения") }, placeholder = { Text("ABC234-ABCD-EFGH-JKLM-NPQR") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedButton(onClick = { vm.joinCouple(code) }, enabled = code.length == 6, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { vm.joinCouple(code) }, enabled = code.count { it.isLetterOrDigit() } == 22, modifier = Modifier.fillMaxWidth()) {
                 Text("Присоединиться")
             }
         }
         TextButton(vm::signOut) { Text("Выйти из аккаунта") }
+    }
+}
+
+/** Код приглашения; секретная часть хранится только на этом телефоне */
+@Composable
+fun InviteBox(vm: AppViewModel) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val full = vm.savedInvite(vm.couple?.couple?.inviteCode)
+    if (full == null) {
+        Text("Ждём партнёра 💌 Создай код приглашения и отправь его.")
+        Button(onClick = vm::newInvite) { Text("Создать код") }
+    } else {
+        Text("Ждём партнёра 💌 Отправь этот код (он одноразовый):")
+        Text(full, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                ctx.startActivity(android.content.Intent.createChooser(
+                    android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, "Присоединяйся ко мне в GoodMood 💞 Код: $full"), "Отправить код"))
+            }) { Text("Отправить") }
+            OutlinedButton(onClick = vm::newInvite) { Text("Новый код") }
+        }
+        Muted("После того как партнёр войдёт, удали сообщение с кодом из переписки.", size = 12)
     }
 }

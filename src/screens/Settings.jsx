@@ -2,8 +2,12 @@ import { useEffect, useState } from 'react';
 import { PROFILE_COLORS, VISIBILITY } from '../lib/constants.js';
 import { updateProfile } from '../lib/data.js';
 import { currentSubscription, disablePush, enablePush, pushSupport } from '../lib/push.js';
-import { supabase, humanError } from '../lib/supabase.js';
-import { useApp } from '../components/ui.jsx';
+import { humanError } from '../lib/supabase.js';
+import { emailToUsername } from '../lib/crypto.js';
+import { helpPartnerRecover, leaveCouple } from '../lib/vault.js';
+import { setTheme } from '../lib/theme.js';
+import InviteBox from '../components/InviteBox.jsx';
+import { Segmented, useApp } from '../components/ui.jsx';
 
 function Toggle({ label, hint, checked, onChange, disabled }) {
   return (
@@ -23,7 +27,9 @@ function download(name, text, type) {
 }
 
 export default function Settings() {
-  const { user, profile, partner, couple, entries, answers, toast, reloadProfiles, showAgreement, appVersion } = useApp();
+  const { user, profile, partner, entries, answers, toast, reloadProfiles, showAgreement, appVersion, keys, logout } = useApp();
+  const [theme, setThemeState] = useState(() => localStorage.getItem('gm-theme') || 'system');
+  const [recoveryCode, setRecoveryCode] = useState(null);
   const [name, setName] = useState(profile.name);
   const [pushOn, setPushOn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
@@ -56,14 +62,26 @@ export default function Settings() {
   async function leave() {
     if (!confirm(`Выйти из пары? Вы перестанете видеть записи друг друга. Твои записи останутся у тебя.`)) return;
     if (!confirm('Точно?')) return;
-    const { error } = await supabase.rpc('leave_couple');
-    if (error) toast(humanError(error), 'error');
-    else reloadProfiles();
+    try {
+      await leaveCouple(keys, profile);
+      reloadProfiles();
+    } catch (e) {
+      toast(humanError(e), 'error');
+    }
   }
 
-  async function logout() {
+  async function signOut() {
     try { await disablePush(); } catch { /* ignore */ }
-    await supabase.auth.signOut();
+    await logout();
+  }
+
+  async function helpRecover() {
+    if (!confirm(`Создать код восстановления для ${partner?.name || 'партнёра'}? Делай это, только если партнёр сам попросил: лично или по телефону.`)) return;
+    try {
+      setRecoveryCode(await helpPartnerRecover(keys));
+    } catch (e) {
+      toast(humanError(e), 'error');
+    }
   }
 
   function exportJson() {
@@ -108,7 +126,13 @@ export default function Settings() {
             {VISIBILITY.map((v) => <option key={v.k} value={v.k}>{v.icon} {v.label}</option>)}
           </select>
         </label>
-        <p className="muted small">{user.email}</p>
+        <p className="muted small">Логин: <b>{emailToUsername(user.email)}</b></p>
+      </section>
+
+      <section className="card form">
+        <h2>Оформление</h2>
+        <Segmented value={theme} onChange={(t) => { setTheme(t); setThemeState(t); }}
+          options={[{ k: 'system', label: 'Как в системе' }, { k: 'light', label: '☀️ Светлая' }, { k: 'dark', label: '🌙 Тёмная' }]} />
       </section>
 
       <section className="card form">
@@ -130,8 +154,17 @@ export default function Settings() {
 
       <section className="card form">
         <h2>Пара</h2>
-        {partner ? <p>Вы с <b>{partner.name || 'партнёром'}</b> ведёте дневник вместе 💞</p> : (
-          <p>Ждём партнёра. Код приглашения: <b className="invite-code inline">{couple?.invite_code}</b></p>
+        {partner ? <p>Вы с <b>{partner.name || 'партнёром'}</b> ведёте дневник вместе 💞</p> : <InviteBox />}
+        {partner && (
+          recoveryCode ? (
+            <div className="form">
+              <p>Код восстановления для {partner.name || 'партнёра'}, действует 30 минут:</p>
+              <div className="recovery-code">{recoveryCode}</div>
+              <p className="hint">Продиктуй его лично или по телефону. Партнёр вводит его на экране входа → «Забыл пароль».</p>
+            </div>
+          ) : (
+            <button className="btn ghost" onClick={helpRecover}>🛟 Помочь партнёру восстановить доступ</button>
+          )
         )}
         <button className="btn ghost" onClick={showAgreement}>Наши договорённости</button>
         <button className="btn danger ghost" onClick={leave}>Выйти из пары</button>
@@ -146,7 +179,12 @@ export default function Settings() {
         <p className="muted small">Выгружаются только твои записи и ответы.</p>
       </section>
 
-      <button className="btn ghost wide" onClick={logout}>Выйти из аккаунта</button>
+      <section className="card">
+        <h2>Безопасность</h2>
+        <p className="muted small">🔐 Настроение, эмоции, заметки и ответы шифруются на устройстве. Сервер видит только зашифрованные данные и даты записей.</p>
+      </section>
+
+      <button className="btn ghost wide" onClick={signOut}>Выйти из аккаунта</button>
       <p className="muted small center">GoodMood · версия {appVersion}</p>
     </div>
   );

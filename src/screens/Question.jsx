@@ -5,7 +5,7 @@ import { supabase, humanError } from '../lib/supabase.js';
 import { Empty, useApp } from '../components/ui.jsx';
 
 export default function Question() {
-  const { user, partner, answers, toast } = useApp();
+  const { user, partner, answers, toast, keys } = useApp();
   const today = todayStr();
   const mine = answers.find((a) => a.user_id === user.id && a.day === today);
   const theirs = partner && answers.find((a) => a.user_id === partner.id && a.day === today);
@@ -25,7 +25,7 @@ export default function Question() {
     if (!text.trim()) return;
     setBusy(true);
     try {
-      await saveAnswer(today, text.trim(), mine?.id);
+      await saveAnswer(keys, today, text.trim(), mine?.id);
       setEditing(false);
     } catch (err) {
       toast(humanError(err), 'error');

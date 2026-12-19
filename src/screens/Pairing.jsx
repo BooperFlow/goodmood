@@ -1,28 +1,22 @@
 import { useState } from 'react';
-import { supabase, humanError } from '../lib/supabase.js';
+import { humanError } from '../lib/supabase.js';
+import { createCouple, joinCouple } from '../lib/vault.js';
 
-export default function Pairing({ onPaired, onLogout }) {
+export default function Pairing({ keys, onPaired, onLogout }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
-  async function create() {
+  async function run(fn) {
     setBusy(true);
     setErr(null);
-    const { error } = await supabase.rpc('create_couple');
-    setBusy(false);
-    if (error) setErr(humanError(error));
-    else onPaired();
-  }
-
-  async function join(e) {
-    e.preventDefault();
-    setBusy(true);
-    setErr(null);
-    const { error } = await supabase.rpc('join_couple', { code });
-    setBusy(false);
-    if (error) setErr(humanError(error));
-    else onPaired();
+    try {
+      await fn();
+      onPaired();
+    } catch (e) {
+      setErr(humanError(e));
+      setBusy(false);
+    }
   }
 
   return (
@@ -31,15 +25,17 @@ export default function Pairing({ onPaired, onLogout }) {
       <h1>Соединим дневники</h1>
       <p className="muted center">Один из вас создаёт пару и отправляет код, второй вводит его.</p>
       <div className="card form">
-        <button className="btn primary" onClick={create} disabled={busy}>Создать пару и получить код</button>
+        <button className="btn primary" onClick={() => run(() => createCouple(keys))} disabled={busy}>
+          Создать пару и получить код
+        </button>
       </div>
       <p className="muted center">или</p>
-      <form className="card form" onSubmit={join}>
+      <form className="card form" onSubmit={(e) => { e.preventDefault(); run(() => joinCouple(keys, code)); }}>
         <label>Код приглашения
-          <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={6}
-            placeholder="ABC234" className="code-input" required autoCapitalize="characters" />
+          <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABC234-ABCD-EFGH-JKLM-NPQR"
+            className="code-input small" required autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
         </label>
-        <button className="btn" disabled={busy || code.trim().length < 6}>Присоединиться</button>
+        <button className="btn" disabled={busy || code.replace(/[^A-Z0-9]/gi, '').length < 22}>Присоединиться</button>
       </form>
       {err && <p className="error-text center">{err}</p>}
       <button className="link" onClick={onLogout}>Выйти из аккаунта</button>

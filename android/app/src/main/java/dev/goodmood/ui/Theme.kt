@@ -46,8 +46,8 @@ private val Dark = darkColorScheme(
 )
 
 @Composable
-fun GoodMoodTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun GoodMoodTheme(mode: String = "system", content: @Composable () -> Unit) {
+    val dark = when (mode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     CompositionLocalProvider(LocalExtra provides if (dark) DarkExtra else LightExtra) {
         MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
     }

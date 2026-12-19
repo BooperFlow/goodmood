@@ -25,6 +25,8 @@ android {
         versionName = "1.0.${ciVersionCode ?: 0}"
         buildConfigField("String", "SUPABASE_URL", "\"${secret("supabase.url", "SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${secret("supabase.key", "SUPABASE_ANON_KEY")}\"")
+        // Технический домен для логинов (почта не используется). Должен совпадать с вебом.
+        buildConfigField("String", "LOGIN_DOMAIN", "\"${secret("login.domain", "LOGIN_DOMAIN").ifBlank { "users.goodmood.invalid" }}\"")
         // Откуда приложение берёт обновления (GitHub Releases)
         buildConfigField("String", "UPDATE_REPO", "\"${secret("update.repo", "UPDATE_REPO").ifBlank { "BooperFlow/goodmood" }}\"")
     }
@@ -80,4 +82,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.glance.appwidget)
+    testImplementation("junit:junit:4.13.2")
 }

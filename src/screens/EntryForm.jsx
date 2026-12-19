@@ -8,7 +8,7 @@ import { Chip, Sheet, useApp } from '../components/ui.jsx';
 const toggle = (list, x) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 
 export default function EntryForm({ entry, day, mood: initialMood, onClose }) {
-  const { profile, entries, toast } = useApp();
+  const { profile, entries, toast, keys } = useApp();
   const d = entry?.details;
   const [form, setForm] = useState({
     day: entry?.day ?? day ?? todayStr(),
@@ -44,7 +44,7 @@ export default function EntryForm({ entry, day, mood: initialMood, onClose }) {
     if (!form.mood) return;
     setBusy(true);
     try {
-      await saveEntry({
+      await saveEntry(keys, profile, {
         id: entry?.id,
         day: form.day,
         mood: form.mood,

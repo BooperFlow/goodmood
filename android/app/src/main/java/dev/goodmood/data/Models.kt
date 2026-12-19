@@ -82,19 +82,19 @@ fun JSONObject.toReaction() = Reaction(
     getString("id"), getString("entry_id"), getString("user_id"), getString("kind"), getString("created_at"),
 )
 
-fun JSONObject.toEntry() = Entry(
+fun JSONObject.toEntry(mood: Int) = Entry(
     id = getString("id"),
     userId = getString("user_id"),
     day = getString("day"),
     createdAt = getString("created_at"),
-    mood = getInt("mood"),
+    mood = mood,
     visibility = getString("visibility"),
 )
 
-fun JSONObject.toAnswer() = Answer(getString("id"), getString("user_id"), getString("day"), getString("answer"))
+fun JSONObject.toAnswer(text: String) = Answer(getString("id"), getString("user_id"), getString("day"), text)
 
-fun Details.toJson(entryId: String): JSONObject = JSONObject()
-    .put("entry_id", entryId)
+/** Детали в том же JSON-виде, что и в вебе: {emotions, tags, intensity, sleep_hours, note} */
+fun Details.toJson(): JSONObject = JSONObject()
     .put("emotions", JSONArray(emotions))
     .put("tags", JSONArray(tags))
     .put("intensity", intensity ?: JSONObject.NULL)

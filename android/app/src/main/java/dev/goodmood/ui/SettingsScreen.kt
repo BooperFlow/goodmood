@@ -77,6 +77,7 @@ fun SettingsScreen(vm: AppViewModel, showAgreement: () -> Unit) {
     var name by remember(me.name) { mutableStateOf(me.name) }
     var pickTime by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
+    var confirmRecovery by remember { mutableStateOf(false) }
     var granted by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
@@ -103,7 +104,12 @@ fun SettingsScreen(vm: AppViewModel, showAgreement: () -> Unit) {
         }
         Text("Видимость новых записей", fontWeight = FontWeight.SemiBold)
         Segmented(me.defaultVisibility, VISIBILITY.map { it.k to "${it.icon} ${it.label}" }) { vm.updateProfile("default_visibility" to it) }
-        Muted(vm.email, size = 13)
+        Muted("Логин: ${vm.username}", size = 13)
+    }
+
+    GmCard {
+        H2("Оформление")
+        Segmented(vm.theme, listOf("system" to "Как в системе", "light" to "☀️ Светлая", "dark" to "🌙 Тёмная")) { vm.setThemeMode(it) }
     }
 
     GmCard {
@@ -149,8 +155,17 @@ fun SettingsScreen(vm: AppViewModel, showAgreement: () -> Unit) {
 
     GmCard {
         H2("Пара")
-        if (c.partner != null) Text("Вы с ${c.partner.displayName} ведёте дневник вместе 💞")
-        else Text("Ждём партнёра. Код приглашения: ${c.couple?.inviteCode ?: "—"}")
+        if (c.partner != null) {
+            Text("Вы с ${c.partner.displayName} ведёте дневник вместе 💞")
+            val rc = vm.recoveryCode
+            if (rc != null) {
+                Text("Код восстановления для ${c.partner.displayName}, действует 30 минут:")
+                Text(rc, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                Muted("Продиктуй его лично или по телефону. Партнёр вводит его на экране входа → «Забыл пароль».", size = 12)
+            } else OutlinedButton(onClick = { confirmRecovery = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("🛟 Помочь партнёру восстановить доступ")
+            }
+        } else InviteBox(vm)
         OutlinedButton(onClick = showAgreement, modifier = Modifier.fillMaxWidth()) { Text("Наши договорённости") }
         TextButton(onClick = { confirmLeave = true }) { Text("Выйти из пары", color = MaterialTheme.colorScheme.error) }
     }
@@ -178,6 +193,11 @@ fun SettingsScreen(vm: AppViewModel, showAgreement: () -> Unit) {
         } else Muted("Отладочная сборка: автообновление выключено", size = 12)
     }
 
+    GmCard {
+        H2("Безопасность")
+        Muted("🔐 Настроение, эмоции, заметки и ответы шифруются на телефоне. Сервер видит только зашифрованные данные и даты записей.", size = 13)
+    }
+
     TextButton(onClick = vm::signOut, modifier = Modifier.fillMaxWidth()) { Text("Выйти из аккаунта") }
 
     if (pickTime) {
@@ -196,6 +216,14 @@ fun SettingsScreen(vm: AppViewModel, showAgreement: () -> Unit) {
             dismissButton = { TextButton({ pickTime = false }) { Text("Отмена") } },
         )
     }
+
+    if (confirmRecovery) AlertDialog(
+        onDismissRequest = { confirmRecovery = false },
+        title = { Text("Создать код восстановления?") },
+        text = { Text("Делай это, только если ${c.partner?.displayName ?: "партнёр"} сам(а) попросил(а): лично или по телефону.") },
+        confirmButton = { TextButton({ confirmRecovery = false; vm.helpPartnerRecover() }) { Text("Создать") } },
+        dismissButton = { TextButton({ confirmRecovery = false }) { Text("Отмена") } },
+    )
 
     if (confirmLeave) AlertDialog(
         onDismissRequest = { confirmLeave = false },

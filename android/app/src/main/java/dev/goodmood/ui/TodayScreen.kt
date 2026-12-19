@@ -1,7 +1,5 @@
 package dev.goodmood.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -42,17 +40,7 @@ fun TodayScreen(vm: AppViewModel, openForm: (FormArgs) -> Unit, openTab: (Tab) -
     Muted(Dates.long(today))
     H1(greeting + if (me.name.isNotBlank()) ", ${me.name}" else "")
 
-    if (partner == null && c.couple?.inviteCode != null) {
-        GmCard(color = ex.accentSoft) {
-            Text("Ждём партнёра 💌 Отправь код приглашения:")
-            Text(c.couple.inviteCode, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 6.sp)
-            OutlinedButton(onClick = {
-                ctx.getSystemService(ClipboardManager::class.java)
-                    .setPrimaryClip(ClipData.newPlainText("GoodMood", c.couple.inviteCode))
-                vm.toast("Код скопирован")
-            }) { Text("Скопировать") }
-        }
-    }
+    if (partner == null) GmCard(color = ex.accentSoft) { InviteBox(vm) }
 
     GmCard {
         H2("Как ты сейчас?")

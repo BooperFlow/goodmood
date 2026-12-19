@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './supabase.js';
+import { openText, seal } from './crypto.js';
 
 async function fetchAll(table, orderBy) {
   const out = [];
@@ -19,12 +20,49 @@ async function fetchAll(table, orderBy) {
  * Объём у пары небольшой (тысячи строк за годы), поэтому грузим целиком
  * и обновляем по realtime-событиям.
  */
-export function useDiary(userId, { onRemoteEvent, onProfilesChange } = {}) {
-  const [raw, setRaw] = useState({ entries: [], details: [], reactions: [], answers: [] });
+/** Попробовать расшифровать текущим ключом, затем ключами из архива */
+async function tryOpen(keyList, sealed) {
+  for (const k of keyList) {
+    if (!k) continue;
+    try { return await openText(k, sealed); } catch { /* следующий */ }
+  }
+  return null;
+}
+
+async function decryptAll(raw, keys, userId) {
+  const mine = (e) => e.user_id === userId;
+  const coupleKeys = [keys.couple, ...(keys.archive ?? [])];
+  let failed = 0;
+  const entries = (await Promise.all(raw.entries.map(async (e) => {
+    const list = e.visibility === 'private' ? [keys.personal] : mine(e) ? coupleKeys : [keys.couple];
+    const m = Number(await tryOpen(list, e.mood_enc));
+    if (!(m >= 1 && m <= 5)) { failed++; return null; }
+    return { ...e, mood: m };
+  }))).filter(Boolean);
+  const vis = new Map(raw.entries.map((e) => [e.id, e]));
+  const details = (await Promise.all(raw.details.map(async (d) => {
+    const e = vis.get(d.entry_id);
+    if (!e) return null;
+    const list = e.visibility === 'shared' ? (mine(e) ? coupleKeys : [keys.couple]) : [keys.personal];
+    const txt = await tryOpen(list, d.data_enc);
+    if (txt == null) return null;
+    try { return { entry_id: d.entry_id, ...JSON.parse(txt) }; } catch { return null; }
+  }))).filter(Boolean);
+  const answers = (await Promise.all(raw.answers.map(async (a) => {
+    const txt = await tryOpen(mine(a) ? coupleKeys : [keys.couple], a.answer_enc);
+    return txt == null ? null : { ...a, answer: txt };
+  }))).filter(Boolean);
+  return { entries, details, reactions: raw.reactions, answers, failed };
+}
+
+export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange } = {}) {
+  const [raw, setRaw] = useState({ entries: [], details: [], reactions: [], answers: [], failed: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const timer = useRef(null);
   const cbs = useRef({});
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
   cbs.current = { onRemoteEvent, onProfilesChange };
 
   const reload = useCallback(async () => {
@@ -35,14 +73,14 @@ export function useDiary(userId, { onRemoteEvent, onProfilesChange } = {}) {
         fetchAll('reactions', 'id'),
         fetchAll('daily_answers', 'id'),
       ]);
-      setRaw({ entries, details, reactions, answers });
+      setRaw(await decryptAll({ entries, details, reactions, answers }, keysRef.current, userId));
       setError(null);
     } catch (e) {
       setError(e);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   const scheduleReload = useCallback(() => {
     clearTimeout(timer.current);
@@ -50,7 +88,7 @@ export function useDiary(userId, { onRemoteEvent, onProfilesChange } = {}) {
   }, [reload]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !keys) return;
     reload();
     const channel = supabase.channel('goodmood-' + userId);
     for (const table of ['entries', 'entry_details', 'reactions', 'daily_answers']) {
@@ -82,7 +120,7 @@ export function useDiary(userId, { onRemoteEvent, onProfilesChange } = {}) {
       supabase.removeChannel(channel);
       clearTimeout(timer.current);
     };
-  }, [userId, reload, scheduleReload]);
+  }, [userId, keys, reload, scheduleReload]);
 
   const entries = useMemo(() => {
     const det = new Map(raw.details.map((d) => [d.entry_id, d]));
@@ -96,23 +134,32 @@ export function useDiary(userId, { onRemoteEvent, onProfilesChange } = {}) {
       .sort((a, b) => (a.day === b.day ? a.created_at.localeCompare(b.created_at) : a.day.localeCompare(b.day)));
   }, [raw]);
 
-  return { entries, answers: raw.answers, loading, error, reload };
+  return { entries, answers: raw.answers, failed: raw.failed, loading, error, reload };
 }
 
-export async function saveEntry({ id, day, mood, visibility, details }) {
+/** Сохранить запись. Всё шифруется здесь, до отправки на сервер. */
+export async function saveEntry(keys, profile, { id, day, mood, visibility, details }) {
+  if (visibility !== 'private' && !keys.couple) throw new Error('Нет ключа пары');
+  const moodKey = visibility === 'private' ? keys.personal : keys.couple;
+  const detailsKey = visibility === 'shared' ? keys.couple : keys.personal;
+  const row = {
+    day,
+    visibility,
+    mood_enc: await seal(moodKey, String(mood)),
+    low_alert: Boolean(profile.share_low_alerts && mood <= 2 && visibility !== 'private'),
+  };
   let entryId = id;
   if (id) {
-    const { error } = await supabase.from('entries').update({ day, mood, visibility }).eq('id', id);
+    const { error } = await supabase.from('entries').update(row).eq('id', id);
     if (error) throw error;
   } else {
-    const { data, error } = await supabase
-      .from('entries').insert({ day, mood, visibility }).select('id').single();
+    const { data, error } = await supabase.from('entries').insert(row).select('id').single();
     if (error) throw error;
     entryId = data.id;
   }
   const { error } = await supabase
     .from('entry_details')
-    .upsert({ entry_id: entryId, ...details }, { onConflict: 'entry_id' });
+    .upsert({ entry_id: entryId, data_enc: await seal(detailsKey, JSON.stringify(details)) }, { onConflict: 'entry_id' });
   if (error) throw error;
   return entryId;
 }
@@ -130,10 +177,11 @@ export async function toggleReaction(entry, userId, kind) {
   if (error) throw error;
 }
 
-export async function saveAnswer(day, answer, existingId) {
+export async function saveAnswer(keys, day, answer, existingId) {
+  const answer_enc = await seal(keys.couple, answer);
   const { error } = existingId
-    ? await supabase.from('daily_answers').update({ answer }).eq('id', existingId)
-    : await supabase.from('daily_answers').insert({ day, answer });
+    ? await supabase.from('daily_answers').update({ answer_enc }).eq('id', existingId)
+    : await supabase.from('daily_answers').insert({ day, answer_enc });
   if (error) throw error;
 }
 

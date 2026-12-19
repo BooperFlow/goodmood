@@ -109,8 +109,8 @@ class Supabase(context: Context) {
                 .ifBlank { o.optString("message") }.ifBlank { o.optString("error") }
         }.getOrNull().orEmpty().ifBlank { "Ошибка сервера ($code)" }
         return when {
-            raw.contains("Invalid login credentials", true) -> "Неверный email или пароль"
-            raw.contains("already registered", true) -> "Этот email уже зарегистрирован"
+            raw.contains("Invalid login credentials", true) -> "Неверный логин или пароль"
+            raw.contains("already registered", true) || raw.contains("already exists", true) -> "Такой логин уже занят"
             raw.contains("Password should be", true) -> "Пароль слишком короткий (минимум 6 символов)"
             raw.contains("Email not confirmed", true) -> "Подтверди email: письмо уже в почте"
             raw.contains("rate limit", true) -> "Слишком много попыток, подожди немного"
@@ -172,11 +172,6 @@ class Supabase(context: Context) {
         } else false
     }
 
-    suspend fun resetPassword(email: String) {
-        val body = JSONObject().put("email", email).toString()
-        execute(base("/auth/v1/recover").post(body.toRequestBody(json)).build())
-    }
-
     suspend fun signOut() {
         runCatching { authed { it.url("$baseUrl/auth/v1/logout").post("{}".toRequestBody(json)) } }
         saveSession(null)
@@ -221,6 +216,10 @@ class Supabase(context: Context) {
     suspend fun delete(table: String, filter: Map<String, String>) {
         authed { it.url(restUrl(table, filter)).delete() }
     }
+
+    /** Вызов функции без входа (восстановление доступа) */
+    suspend fun rpcPublic(fn: String, args: JSONObject): String =
+        execute(base("/rest/v1/rpc/$fn").header("Authorization", "Bearer $key").post(args.toString().toRequestBody(json)).build())
 
     suspend fun rpc(fn: String, args: JSONObject = JSONObject()): String =
         authed { it.url("$baseUrl/rest/v1/rpc/$fn").post(args.toString().toRequestBody(json)) }

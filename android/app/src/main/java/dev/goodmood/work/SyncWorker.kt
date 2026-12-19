@@ -20,7 +20,6 @@ import dev.goodmood.MainActivity
 import dev.goodmood.R
 import dev.goodmood.data.Dates
 import dev.goodmood.data.objects
-import dev.goodmood.data.toEntry
 import dev.goodmood.data.toReaction
 import dev.goodmood.ui.reactionEmoji
 import dev.goodmood.widget.WidgetData
@@ -52,10 +51,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 val since = last.toString()
                 val name = partner.displayName
 
-                val newEntries = sb.select("entries", mapOf("user_id" to "eq.${partner.id}", "created_at" to "gt.$since"))
-                    .objects().map { it.toEntry() }
-                val low = newEntries.filter { it.mood <= 2 }
-                if (low.isNotEmpty() && partner.shareLowAlerts && me.notifyPartnerLow) {
+                // Настроение зашифровано; флаг low_alert автор ставит сам, если разрешил сообщать
+                val newEntries = sb.select("entries", mapOf("user_id" to "eq.${partner.id}", "created_at" to "gt.$since")).objects()
+                val low = newEntries.filter { it.optBoolean("low_alert") }
+                if (low.isNotEmpty() && me.notifyPartnerLow) {
                     notify(1001, "$name: непростой момент", "Может, написать, обнять или просто побыть рядом?")
                 } else if (newEntries.isNotEmpty() && me.notifyEntries) {
                     notify(1002, "GoodMood", "Новая запись от $name")

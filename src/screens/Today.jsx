@@ -3,6 +3,7 @@ import { formatDayLong, formatTime, questionFor, todayStr } from '../lib/dates.j
 import { activeDays, needsSupport, weeklySummary, round1 } from '../lib/stats.js';
 import EntryCard from '../components/EntryCard.jsx';
 import { Empty, PersonDot, useApp } from '../components/ui.jsx';
+import InviteBox from '../components/InviteBox.jsx';
 
 function greeting() {
   const h = new Date().getHours();
@@ -13,7 +14,7 @@ function greeting() {
 }
 
 export default function Today() {
-  const { user, profile, partner, couple, entries, answers, openForm, setTab, installPrompt } = useApp();
+  const { user, profile, partner, entries, answers, openForm, setTab, installPrompt } = useApp();
   const today = todayStr();
   const todays = entries.filter((e) => e.day === today).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const partnerToday = partner ? todays.filter((e) => e.user_id === partner.id) : [];
@@ -28,13 +29,7 @@ export default function Today() {
         <h1>{greeting()}{profile.name ? `, ${profile.name}` : ''}</h1>
       </header>
 
-      {!partner && couple?.invite_code && (
-        <div className="card banner">
-          <p>Ждём партнёра 💌 Отправь код приглашения:</p>
-          <div className="invite-code">{couple.invite_code}</div>
-          <button className="btn small" onClick={() => navigator.clipboard?.writeText(couple.invite_code)}>Скопировать</button>
-        </div>
-      )}
+      {!partner && <div className="card banner"><InviteBox /></div>}
 
       {installPrompt && (
         <div className="card banner">

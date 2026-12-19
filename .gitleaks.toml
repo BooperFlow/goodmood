@@ -1,0 +1,8 @@
+# Стандартные правила gitleaks + одно исключение:
+# CryptoCompatTest содержит тестовые векторы (тестовый пароль и ключи, созданные только для теста).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Тестовые криптографические векторы"
+paths = ['''android/app/src/test/java/dev/goodmood/data/CryptoCompatTest\.kt''']

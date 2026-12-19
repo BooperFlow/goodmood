@@ -75,13 +75,15 @@ async function sendTo(userId: string, payload: Record<string, string>) {
 
 const nameOf = (p: Profile) => p.name || "Партнёр";
 
-async function onEntry(rec: { user_id: string; mood: number; visibility: string }) {
+// Настроение зашифровано — сервер его не знает. low_alert автор ставит сам,
+// только если включил «сообщать партнёру, когда мне тяжело».
+async function onEntry(rec: { user_id: string; low_alert: boolean; visibility: string }) {
   if (rec.visibility === "private") return;
   const author = await getProfile(rec.user_id);
   if (!author) return;
   const partner = await getPartner(author);
   if (!partner) return;
-  if (rec.mood <= 2 && author.share_low_alerts && partner.notify_partner_low) {
+  if (rec.low_alert && partner.notify_partner_low) {
     await sendTo(partner.id, {
       title: `${nameOf(author)}: непростой момент`,
       body: "Может, написать, обнять или просто побыть рядом?",
