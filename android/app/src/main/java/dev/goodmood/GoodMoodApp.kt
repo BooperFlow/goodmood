@@ -13,6 +13,9 @@ class GoodMoodApp : Application() {
     lateinit var repo: Repo
         private set
 
+    /** Работа, которая должна пережить закрытие окна (например, обновить виджеты после записи) */
+    val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+
     override fun onCreate() {
         super.onCreate()
         supabase = Supabase(this)

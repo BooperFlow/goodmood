@@ -89,7 +89,7 @@ fun MoodRow(selected: Int?, onPick: (Int) -> Unit) {
             ) {
                 MoodCircle(m.color, selected = selected == m.v)
                 Text(
-                    m.label, fontSize = 11.sp, lineHeight = 13.sp, textAlign = TextAlign.Center,
+                    m.label, fontSize = 11.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, letterSpacing = 0.sp,
                     fontWeight = if (selected == m.v) FontWeight.Bold else FontWeight.Normal,
                 )
             }

@@ -49,7 +49,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-data class FormArgs(val entry: Entry? = null, val day: String? = null, val mood: Int? = null)
+/** full = сразу показать все разделы (теги, сон, заметку) — для окна из виджета */
+data class FormArgs(val entry: Entry? = null, val day: String? = null, val mood: Int? = null, val full: Boolean = false)
 
 private fun <T> List<T>.toggle(x: T) = if (x in this) this - x else this + x
 
@@ -68,7 +69,7 @@ fun EntrySheet(vm: AppViewModel, args: FormArgs, onClose: () -> Unit) {
     var sleep by remember { mutableStateOf(d?.sleepHours) }
     var note by remember { mutableStateOf(d?.note.orEmpty()) }
     var visibility by remember { mutableStateOf(e?.visibility ?: me.defaultVisibility) }
-    var more by remember { mutableStateOf(e != null) }
+    var more by remember { mutableStateOf(e != null || args.full) }
     var customTag by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
