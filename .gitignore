@@ -1,0 +1,32 @@
+# Зависимости и сборка
+node_modules/
+dist/
+
+# СЕКРЕТЫ — никогда не коммитить
+.env
+.env.*
+!.env.example
+*.local
+secrets*.env
+secrets/
+supabase/.temp/
+supabase/.env
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/secrets.properties
+android/.kotlin/
+android/.idea/
+*.jks
+*.keystore
+*.apk
+*.aab
+
+# Редакторы и система
+.idea/
+.vscode/
+.DS_Store
+*.log
