@@ -28,6 +28,7 @@
 **1. База данных**
 1. Зарегистрируйся на [supabase.com](https://supabase.com) и создай проект.
 2. Открой **SQL Editor**, вставь содержимое файла `supabase/schema.sql` и нажми **Run**.
+   Если раньше уже выполнял старую версию: сначала выполни `supabase/reset.sql` (удалит всё), потом `schema.sql`.
 3. Открой **Authentication → Sign In / Providers → Email** и **выключи «Confirm email»**. Без этого регистрация не сработает.
 4. В **Project Settings → API** скопируй **Project URL** и ключ **anon / publishable**.
 

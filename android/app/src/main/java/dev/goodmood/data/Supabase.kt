@@ -93,7 +93,7 @@ class Supabase(context: Context) {
         val resp = try {
             http.newCall(req).execute()
         } catch (e: java.io.IOException) {
-            throw ApiException("Нет связи с сервером. Проверь интернет")
+            throw ApiException(if (e is java.net.SocketTimeoutException) "Сервер не отвечает. Проверь интернет и что проект Supabase не на паузе" else "Нет связи с сервером. Проверь интернет")
         }
         resp.use {
             val body = it.body?.string().orEmpty()
@@ -108,11 +108,16 @@ class Supabase(context: Context) {
             o.optString("msg").ifBlank { o.optString("error_description") }
                 .ifBlank { o.optString("message") }.ifBlank { o.optString("error") }
         }.getOrNull().orEmpty().ifBlank { "Ошибка сервера ($code)" }
+        val confirm = "В Supabase включено подтверждение почты. Выключи: Authentication → Sign In / Providers → Email → Confirm email → Save"
         return when {
+            listOf("sending confirmation", "confirmation email", "not authorized", "Email not confirmed").any { raw.contains(it, true) } -> confirm
+            raw.contains("email rate limit", true) -> "$confirm (а пока Supabase временно ограничил регистрации — подожди час)"
+            raw.contains("does not exist", true) || raw.contains("Could not find", true) || raw.contains("schema cache", true) ->
+                "База данных устарела: выполни в Supabase supabase/reset.sql, затем supabase/schema.sql"
+            raw.contains("Signups not allowed", true) -> "Регистрация выключена в Supabase"
             raw.contains("Invalid login credentials", true) -> "Неверный логин или пароль"
             raw.contains("already registered", true) || raw.contains("already exists", true) -> "Такой логин уже занят"
             raw.contains("Password should be", true) -> "Пароль слишком короткий (минимум 6 символов)"
-            raw.contains("Email not confirmed", true) -> "Подтверди email: письмо уже в почте"
             raw.contains("rate limit", true) -> "Слишком много попыток, подожди немного"
             else -> raw
         }
