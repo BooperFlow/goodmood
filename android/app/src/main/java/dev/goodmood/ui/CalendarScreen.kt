@@ -45,10 +45,10 @@ import dev.goodmood.data.Stats
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** Цвета клетки: (я, партнёр). null — нет записи. */
-fun cellColors(avgs: Map<String, Double>?, meId: String, partnerId: String?, who: String): Pair<Color?, Color?> {
-    val a = avgs?.get(meId)?.let(::moodColor)
-    val b = partnerId?.let { avgs?.get(it) }?.let(::moodColor)
+/** Цвета клетки: (я, партнёр) — смесь всех настроений за день. null — нет записи. */
+fun cellColors(moods: Map<String, List<Int>>?, meId: String, partnerId: String?, who: String): Pair<Color?, Color?> {
+    val a = moods?.get(meId)?.let(::blendMoods)
+    val b = partnerId?.let { moods?.get(it) }?.let(::blendMoods)
     return when (who) {
         "me" -> a to a
         "partner" -> b to b
@@ -78,7 +78,7 @@ fun CalendarScreen(vm: AppViewModel, openDay: (String) -> Unit) {
     var ym by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     var view by rememberSaveable { mutableStateOf("month") }
     var who by rememberSaveable { mutableStateOf("both") }
-    val avgs = remember(vm.entries) { Stats.dayAverages(vm.entries) }
+    val avgs = remember(vm.entries) { vm.entries.groupBy { it.day }.mapValues { (_, l) -> l.groupBy { it.userId }.mapValues { (_, es) -> es.map { it.mood } } } }
     val month = YearMonth.parse(ym)
     val today = LocalDate.now()
     val pid = c.partner?.id

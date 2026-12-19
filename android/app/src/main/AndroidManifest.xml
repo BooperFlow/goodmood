@@ -77,6 +77,15 @@
                 android:resource="@xml/widget_question" />
         </receiver>
 
+        <!-- Быстрый выбор настроения поверх домашнего экрана (из виджета «Мы сегодня») -->
+        <activity
+            android:name=".QuickMoodActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.GoodMood.Translucent" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"

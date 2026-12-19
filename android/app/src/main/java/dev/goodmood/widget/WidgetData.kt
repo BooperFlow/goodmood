@@ -26,7 +26,10 @@ data class WidgetSnapshot(
     val defaultVisibility: String,
     val entries: List<WEntry>,
     val answers: List<Pair<String, String>>, // (userId, day)
-)
+    val savedAt: Long = 0,
+) {
+    fun moods(uid: String?, day: String) = entries.filter { it.userId == uid && it.day == day }.sortedBy { it.createdAt }.map { it.mood }
+}
 
 data class WEntry(val day: String, val userId: String, val mood: Int, val createdAt: String)
 
@@ -42,6 +45,7 @@ object WidgetData {
             .put("meId", c.me.id).put("meName", c.me.name).put("meColor", c.me.color)
             .put("partnerId", c.partner?.id).put("partnerName", c.partner?.displayName).put("partnerColor", c.partner?.color)
             .put("vis", c.me.defaultVisibility)
+            .put("savedAt", System.currentTimeMillis())
             .put("entries", JSONArray().apply {
                 d.entries.filter { it.day >= from }.forEach {
                     put(JSONObject().put("d", it.day).put("u", it.userId).put("m", it.mood).put("t", it.createdAt))
@@ -68,6 +72,7 @@ object WidgetData {
                 o.optString("partnerColor").ifBlank { null }, o.optString("vis", "shared"),
                 (0 until es.length()).map { es.getJSONObject(it) }.map { WEntry(it.getString("d"), it.getString("u"), it.getInt("m"), it.getString("t")) },
                 (0 until an.length()).map { an.getJSONObject(it) }.map { it.getString("u") to it.getString("d") },
+                o.optLong("savedAt"),
             )
         }.getOrNull()
     }

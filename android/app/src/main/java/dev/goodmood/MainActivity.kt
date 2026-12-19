@@ -92,6 +92,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_TAB = "tab"
         const val EXTRA_MOOD = "mood"
+        const val EXTRA_PARTNER_HISTORY = "partner_history"
+        const val EXTRA_OPEN_FORM = "open_form"
     }
 }
 
@@ -113,6 +115,7 @@ private fun SignedIn(vm: AppViewModel, pendingIntent: androidx.compose.runtime.M
     var form by remember { mutableStateOf<FormArgs?>(null) }
     var day by remember { mutableStateOf<String?>(null) }
     var agreement by remember { mutableStateOf(false) }
+    var partnerHistory by remember { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
@@ -136,6 +139,8 @@ private fun SignedIn(vm: AppViewModel, pendingIntent: androidx.compose.runtime.M
         if (vm.couple?.me?.coupleId == null) return@LaunchedEffect
         i.getStringExtra(MainActivity.EXTRA_TAB)?.let { t -> Tab.entries.firstOrNull { it.name == t }?.let { tab = it } }
         i.getIntExtra(MainActivity.EXTRA_MOOD, 0).takeIf { it in 1..5 }?.let { form = FormArgs(day = dev.goodmood.data.Dates.today(), mood = it) }
+        if (i.getBooleanExtra(MainActivity.EXTRA_OPEN_FORM, false)) form = FormArgs(day = dev.goodmood.data.Dates.today())
+        if (i.getBooleanExtra(MainActivity.EXTRA_PARTNER_HISTORY, false)) { tab = Tab.Today; partnerHistory = true }
         pendingIntent.value = null
     }
 
@@ -191,6 +196,7 @@ private fun SignedIn(vm: AppViewModel, pendingIntent: androidx.compose.runtime.M
     }
 
     day?.let { d -> DaySheet(vm, d, openForm = { form = it }, onClose = { day = null }) }
+    if (partnerHistory) dev.goodmood.ui.PartnerHistorySheet(vm, openForm = { form = it }) { partnerHistory = false }
     form?.let { f -> EntrySheet(vm, f) { form = null } }
 
     if (agreement) AlertDialog(

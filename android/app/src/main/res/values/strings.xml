@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_quick_desc">Нажми на цвет, и настроение записано</string>
-    <string name="widget_today_desc">Твоё и партнёра настроение сегодня</string>
+    <string name="widget_today_desc">Твой кружок и кружок партнёра: цвет — смесь настроений за день</string>
     <string name="widget_month_desc">Мини-календарь настроения</string>
     <string name="widget_question_desc">Вопрос дня для вас двоих</string>
 </resources>

@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
 import { MOODS, moodColor } from '../lib/constants.js';
 import { MONTHS, MONTHS_SHORT, WEEKDAYS, monthMatrix, todayStr, toDayStr } from '../lib/dates.js';
-import { dayAverages } from '../lib/stats.js';
+import { blendMoods } from '../lib/colors.js';
 import { PersonDot, Segmented, useApp } from '../components/ui.jsx';
 
 const EMPTY = 'var(--empty)';
 
-export function cellBackground(avgs, meId, partnerId, who) {
-  const a = avgs?.[meId] != null ? moodColor(avgs[meId]) : null;
-  const b = partnerId && avgs?.[partnerId] != null ? moodColor(avgs[partnerId]) : null;
+/** Цвет дня — смесь всех настроений за день (у каждого свой) */
+export function cellBackground(moods, meId, partnerId, who) {
+  const a = moods?.[meId] ? blendMoods(moods[meId]) : null;
+  const b = partnerId && moods?.[partnerId] ? blendMoods(moods[partnerId]) : null;
   if (who === 'me') return a ?? EMPTY;
   if (who === 'partner') return b ?? EMPTY;
   if (!a && !b) return EMPTY;
@@ -22,7 +23,14 @@ export default function Calendar() {
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
   const [view, setView] = useState('month');
   const [who, setWho] = useState('both');
-  const avgs = useMemo(() => dayAverages(entries), [entries]);
+  const avgs = useMemo(() => {
+    const m = new Map();
+    for (const e of entries) {
+      if (!m.has(e.day)) m.set(e.day, {});
+      (m.get(e.day)[e.user_id] ??= []).push(e.mood);
+    }
+    return m;
+  }, [entries]);
   const today = todayStr();
   const pid = partner?.id;
 

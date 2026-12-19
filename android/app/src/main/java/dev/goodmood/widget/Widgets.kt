@@ -6,7 +6,9 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
@@ -14,6 +16,7 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
@@ -45,13 +48,14 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider as FixedColor
 import dev.goodmood.GoodMoodApp
 import dev.goodmood.MainActivity
+import dev.goodmood.QuickMoodActivity
 import dev.goodmood.R
 import dev.goodmood.data.Dates
 import dev.goodmood.data.Details
 import dev.goodmood.ui.MOODS
-import dev.goodmood.ui.moodColor
+import dev.goodmood.ui.blendMoods
 import dev.goodmood.ui.moodOf
-import dev.goodmood.ui.parseHex
+import dev.goodmood.work.SyncWorker
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -60,82 +64,104 @@ import java.time.YearMonth
 private val Bg = ColorProvider(day = Color(0xFFFBF7F2), night = Color(0xFF1C1A22))
 private val Fg = ColorProvider(day = Color(0xFF2A2630), night = Color(0xFFF1EDF4))
 private val MutedC = ColorProvider(day = Color(0xFF8A8290), night = Color(0xFFA49CAD))
-private val EmptyC = Color(0xFFE4DDD5)
+private val EmptyDay = Color(0xFFE4DDD5)
 private val DarkText = FixedColor(Color(0xFF2A2630))
 
 private fun text(size: Int = 14, bold: Boolean = false, color: androidx.glance.unit.ColorProvider = Fg, center: Boolean = false) =
     TextStyle(color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
         textAlign = if (center) TextAlign.Center else TextAlign.Start)
 
-private fun openApp(tab: String? = null, mood: Int? = null) = actionStartActivity<MainActivity>(
+private fun openApp(tab: String? = null, partnerHistory: Boolean = false) = actionStartActivity<MainActivity>(
     actionParametersOf(
         *listOfNotNull(
             tab?.let { ActionParameters.Key<String>(MainActivity.EXTRA_TAB) to it },
-            mood?.let { ActionParameters.Key<Int>(MainActivity.EXTRA_MOOD) to it },
+            if (partnerHistory) ActionParameters.Key<Boolean>(MainActivity.EXTRA_PARTNER_HISTORY) to true else null,
         ).toTypedArray(),
     ),
 )
 
+/** Маленькое окно выбора настроения поверх домашнего экрана */
+private fun openQuick(): Action = actionStartActivity<QuickMoodActivity>()
+
+/** Если данные виджета старше 10 минут — тихо подтянуть свежие (в т.ч. новые записи партнёра) */
+private fun ensureFresh(ctx: Context, snap: WidgetSnapshot?) {
+    if (snap == null || System.currentTimeMillis() - snap.savedAt > 10 * 60_000) SyncWorker.runOnce(ctx)
+}
+
+private fun ready(snap: WidgetSnapshot?) = snap != null && snap.signedIn && snap.paired
+
 @Composable
-private fun Shell(onClick: androidx.glance.action.Action? = null, content: @Composable () -> Unit) {
+private fun Shell(onClick: Action? = null, padding: Dp = 12.dp, content: @Composable () -> Unit) {
     Box(
-        GlanceModifier.fillMaxSize().background(Bg).cornerRadius(22.dp).padding(12.dp)
+        GlanceModifier.fillMaxSize().background(Bg).cornerRadius(22.dp).padding(padding)
             .let { if (onClick != null) it.clickable(onClick) else it },
+        contentAlignment = Alignment.Center,
     ) { content() }
 }
 
 @Composable
-private fun Circle(color: Color, size: Int, modifier: GlanceModifier = GlanceModifier) {
+private fun Circle(color: Color, size: Dp) {
     Image(
         ImageProvider(R.drawable.widget_circle), contentDescription = null,
         colorFilter = ColorFilter.tint(FixedColor(color)),
-        modifier = modifier.size(size.dp),
+        modifier = GlanceModifier.size(size),
     )
 }
 
 @Composable
 private fun NeedsApp(snap: WidgetSnapshot?) {
-    Shell(openApp()) {
+    Shell(openApp(), padding = 6.dp) {
         Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("🌤️ GoodMood", style = text(15, bold = true))
-            Text(if (snap == null || !snap.signedIn) "Открой приложение и войди" else "Соедините дневники в приложении",
-                style = text(12, color = MutedC, center = true))
+            Text("🌤️", style = text(18, center = true))
+            Text(if (snap == null || !snap.signedIn) "Открой GoodMood и войди" else "Соедините дневники в приложении",
+                style = text(11, color = MutedC, center = true))
         }
     }
 }
 
-private fun latest(snap: WidgetSnapshot, uid: String?, day: String) =
-    snap.entries.filter { it.userId == uid && it.day == day }.maxByOrNull { it.createdAt }
+/** Отступ по размеру виджета: у маленьких — меньше */
+private fun padFor(w: Dp, h: Dp) = if (min(w, h) < 90.dp) 6.dp else 12.dp
 
-// ---------- 1. Быстрая запись ----------
+// ---------- 1. Быстрая запись: пять цветов, нажал — записано ----------
 
 class QuickMoodWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snap = WidgetData.load(context)
+        ensureFresh(context, snap)
         provideContent {
-            if (snap == null || !snap.signedIn || !snap.paired) { NeedsApp(snap); return@provideContent }
-            val mine = latest(snap, snap.meId, Dates.today())
-            val narrow = LocalSize.current.width < 220.dp
-            Shell {
+            if (!ready(snap)) { NeedsApp(snap); return@provideContent }
+            snap!!
+            val size = LocalSize.current
+            val pad = padFor(size.width, size.height)
+            val w = size.width - pad * 2
+            val h = size.height - pad * 2
+            val header = h >= 88.dp                 // место для «Как ты сейчас?»
+            val labels = h >= 120.dp && w >= 260.dp // место для подписей под кружками
+            val circle = min(w / 5 - 6.dp, h - (if (header) 26.dp else 0.dp) - (if (labels) 16.dp else 0.dp)).coerceIn(16.dp, 96.dp)
+            val mine = snap.moods(snap.meId, Dates.today())
+
+            Shell(padding = pad) {
                 Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (mine == null) "Как ты сейчас?" else "Сейчас: ${moodOf(mine.mood.toDouble()).label.lowercase()} · ${Dates.time(mine.createdAt)}",
-                            style = text(13, bold = true), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
-                        Text("✎", style = text(16, color = MutedC), modifier = GlanceModifier.padding(horizontal = 6.dp).clickable(openApp()))
+                    if (header) {
+                        Text(
+                            if (mine.isEmpty()) "Как ты сейчас?" else "Сегодня: ${mine.size} ${plural(mine.size)}",
+                            style = text(13, bold = true), maxLines = 1,
+                            modifier = GlanceModifier.fillMaxWidth().padding(bottom = 6.dp),
+                        )
                     }
-                    Spacer(GlanceModifier.height(8.dp))
-                    Row(GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
                         MOODS.forEach { m ->
                             Column(
-                                GlanceModifier.defaultWeight().clickable(
+                                GlanceModifier.defaultWeight().fillMaxHeight().clickable(
                                     actionRunCallback<LogMoodAction>(actionParametersOf(LogMoodAction.MOOD to m.v)),
                                 ),
                                 horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Circle(m.color, if (narrow) 30 else 38)
-                                if (!narrow) Text(m.label, style = text(10, color = MutedC, center = true), maxLines = 1)
+                                Circle(m.color, circle)
+                                if (labels) Text(m.label, style = text(10, color = MutedC, center = true), maxLines = 1)
                             }
                         }
                     }
@@ -143,16 +169,21 @@ class QuickMoodWidget : GlanceAppWidget() {
             }
         }
     }
+
+    private fun plural(n: Int) = when {
+        n % 10 == 1 && n % 100 != 11 -> "запись"
+        n % 10 in 2..4 && n % 100 !in 12..14 -> "записи"
+        else -> "записей"
+    }
 }
 
-/** Нажатие на кружок: сразу сохраняем запись, не открывая приложение */
+/** Нажатие на цвет: сразу сохраняем запись, не открывая приложение */
 class LogMoodAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val mood = parameters[MOOD] ?: return
         val app = context.applicationContext as GoodMoodApp
-        val snap = WidgetData.load(context)
         val main = Handler(Looper.getMainLooper())
-        if (app.supabase.session == null || snap == null) return
+        if (app.supabase.session == null) return
         try {
             val c = app.repo.loadCouple() // заодно загружает ключи шифрования
             app.repo.saveEntry(null, Dates.today(), mood, c.me.defaultVisibility, Details(), c.me.shareLowAlerts)
@@ -168,28 +199,49 @@ class LogMoodAction : ActionCallback {
     }
 }
 
-// ---------- 2. Мы сегодня ----------
+// ---------- 2. Мы сегодня: мой кружок + кружок партнёра ----------
+// Цвет кружка — смесь всех настроений человека за сегодня.
+// Свой кружок → быстро добавить настроение. Кружок партнёра → его история.
 
 class TodayWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snap = WidgetData.load(context)
+        ensureFresh(context, snap)
         provideContent {
-            if (snap == null || !snap.signedIn || !snap.paired) { NeedsApp(snap); return@provideContent }
+            if (!ready(snap)) { NeedsApp(snap); return@provideContent }
+            snap!!
             val today = Dates.today()
-            Shell(openApp()) {
-                Column(GlanceModifier.fillMaxSize()) {
-                    Text("Сегодня", style = text(12, color = MutedC))
-                    Spacer(GlanceModifier.height(6.dp))
-                    Row(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
-                        Person("Я", snap.meColor, latest(snap, snap.meId, today), GlanceModifier.defaultWeight())
-                        if (snap.partnerId != null) {
-                            Person(snap.partnerName ?: "Партнёр", snap.partnerColor ?: "#999999", latest(snap, snap.partnerId, today), GlanceModifier.defaultWeight())
-                        } else {
-                            Column(GlanceModifier.defaultWeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("💌", style = text(22, center = true))
-                                Text("ждём партнёра", style = text(11, color = MutedC, center = true))
-                            }
-                        }
+            val hasPartner = snap.partnerId != null
+            val size = LocalSize.current
+            val pad = padFor(size.width, size.height)
+            val w = size.width - pad * 2
+            val h = size.height - pad * 2
+            val vertical = hasPartner && h > w * 1.3f            // вытянут вверх — кружки друг под другом
+            val slotW = if (vertical || !hasPartner) w else w / 2
+            val slotH = if (vertical) h / 2 else h
+            val labels = slotH >= 100.dp && slotW >= 76.dp        // хватает места на подписи
+            val circle = min(slotW - 8.dp, slotH - (if (labels) 36.dp else 4.dp)).coerceIn(20.dp, 200.dp)
+
+            @Composable
+            fun mePerson(m: GlanceModifier) = Person(if (labels) "Я" else null, snap.moods(snap.meId, today), circle,
+                openQuick(), "нажми, чтобы отметить", m)
+
+            @Composable
+            fun partnerPerson(m: GlanceModifier) = Person(if (labels) snap.partnerName ?: "Партнёр" else null,
+                snap.moods(snap.partnerId, today), circle, openApp(partnerHistory = true), "ещё нет записей", m)
+
+            Shell(padding = pad) {
+                when {
+                    !hasPartner -> mePerson(GlanceModifier.fillMaxSize())
+                    vertical -> Column(GlanceModifier.fillMaxSize()) {
+                        mePerson(GlanceModifier.fillMaxWidth().defaultWeight())
+                        partnerPerson(GlanceModifier.fillMaxWidth().defaultWeight())
+                    }
+                    else -> Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        mePerson(GlanceModifier.defaultWeight().fillMaxHeight())
+                        partnerPerson(GlanceModifier.defaultWeight().fillMaxHeight())
                     }
                 }
             }
@@ -197,18 +249,25 @@ class TodayWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun Person(name: String, color: String, e: WEntry?, modifier: GlanceModifier) {
-        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    private fun Person(label: String?, moods: List<Int>, size: Dp, onClick: Action, emptyHint: String, modifier: GlanceModifier) {
+        Column(modifier.clickable(onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
-                Circle(e?.let { moodColor(it.mood) } ?: EmptyC, 46)
+                Circle(blendMoods(moods) ?: EmptyDay, size)
+                if (moods.isEmpty() && size >= 36.dp) {
+                    Text("+", style = TextStyle(fontSize = (size.value * 0.4f).sp, color = MutedC, textAlign = TextAlign.Center))
+                }
             }
-            Spacer(GlanceModifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Circle(parseHex(color), 8)
-                Text(" $name", style = text(13, bold = true), maxLines = 1)
+            if (label != null) {
+                Text(label, style = text(12, bold = true, center = true), maxLines = 1)
+                Text(
+                    when {
+                        moods.isEmpty() -> emptyHint
+                        moods.size == 1 -> moodOf(moods[0].toDouble()).label.lowercase()
+                        else -> "смесь из ${moods.size}"
+                    },
+                    style = text(10, color = MutedC, center = true), maxLines = 1,
+                )
             }
-            Text(e?.let { "${moodOf(it.mood.toDouble()).label.lowercase()} · ${Dates.time(it.createdAt)}" } ?: "ещё нет записи",
-                style = text(11, color = MutedC, center = true), maxLines = 1)
         }
     }
 }
@@ -218,12 +277,12 @@ class TodayWidget : GlanceAppWidget() {
 class MonthWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snap = WidgetData.load(context)
+        ensureFresh(context, snap)
         provideContent {
-            if (snap == null || !snap.signedIn || !snap.paired) { NeedsApp(snap); return@provideContent }
+            if (!ready(snap)) { NeedsApp(snap); return@provideContent }
+            snap!!
             val month = YearMonth.now()
             val today = LocalDate.now()
-            val byDay = snap.entries.groupBy { it.day }
-            fun avg(day: String, uid: String?) = byDay[day]?.filter { it.userId == uid }?.map { it.mood }?.takeIf { it.isNotEmpty() }?.average()
             val offset = month.atDay(1).dayOfWeek.value - 1
             val cells = List(offset) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
             Shell(openApp(tab = "Calendar")) {
@@ -240,12 +299,12 @@ class MonthWidget : GlanceAppWidget() {
                                 Box(GlanceModifier.defaultWeight().fillMaxHeight().padding(horizontal = 1.dp)) {
                                     if (day != null) {
                                         val s = day.toString()
-                                        val a = avg(s, snap.meId)?.let(::moodColor)
-                                        val b = snap.partnerId?.let { avg(s, it) }?.let(::moodColor)
+                                        val a = blendMoods(snap.moods(snap.meId, s))
+                                        val b = snap.partnerId?.let { blendMoods(snap.moods(it, s)) }
                                         // Левая половина — я, правая — партнёр
                                         Row(GlanceModifier.fillMaxSize().cornerRadius(6.dp)) {
-                                            Box(GlanceModifier.defaultWeight().fillMaxHeight().background(a ?: EmptyC)) {}
-                                            if (snap.partnerId != null) Box(GlanceModifier.defaultWeight().fillMaxHeight().background(b ?: EmptyC)) {}
+                                            Box(GlanceModifier.defaultWeight().fillMaxHeight().background(a ?: EmptyDay)) {}
+                                            if (snap.partnerId != null) Box(GlanceModifier.defaultWeight().fillMaxHeight().background(b ?: EmptyDay)) {}
                                         }
                                         Text("${day.dayOfMonth}", style = TextStyle(fontSize = 9.sp, color = DarkText,
                                             fontWeight = if (day == today) FontWeight.Bold else FontWeight.Normal),
@@ -266,8 +325,10 @@ class MonthWidget : GlanceAppWidget() {
 class QuestionWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snap = WidgetData.load(context)
+        ensureFresh(context, snap)
         provideContent {
-            if (snap == null || !snap.signedIn || !snap.paired) { NeedsApp(snap); return@provideContent }
+            if (!ready(snap)) { NeedsApp(snap); return@provideContent }
+            snap!!
             val today = Dates.today()
             val iAnswered = snap.answers.any { it.first == snap.meId && it.second == today }
             val theyAnswered = snap.partnerId != null && snap.answers.any { it.first == snap.partnerId && it.second == today }

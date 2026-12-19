@@ -63,7 +63,7 @@ private data class WidgetKind(val title: String, val hint: String, val receiver:
 
 private val WIDGETS = listOf(
     WidgetKind("⚡ Быстрая запись", "Пять кружков: нажал — настроение записано", QuickMoodWidgetReceiver::class.java),
-    WidgetKind("💞 Мы сегодня", "Твоё и партнёра последнее настроение", TodayWidgetReceiver::class.java),
+    WidgetKind("💞 Мы сегодня", "Два кружка: нажми на свой — отметить, на партнёра — его история", TodayWidgetReceiver::class.java),
     WidgetKind("📅 Месяц", "Мини-календарь с цветами", MonthWidgetReceiver::class.java),
     WidgetKind("💬 Вопрос дня", "Вопрос и кто уже ответил", QuestionWidgetReceiver::class.java),
 )

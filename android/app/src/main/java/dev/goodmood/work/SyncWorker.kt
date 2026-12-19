@@ -127,6 +127,14 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, req)
         }
 
+        /** Разовая синхронизация (виджет заметил, что данные устарели) */
+        fun runOnce(ctx: Context) {
+            val req = androidx.work.OneTimeWorkRequestBuilder<SyncWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork("$NAME-once", androidx.work.ExistingWorkPolicy.KEEP, req)
+        }
+
         fun cancel(ctx: Context) {
             WorkManager.getInstance(ctx).cancelUniqueWork(NAME)
             ctx.getSharedPreferences("sync", Context.MODE_PRIVATE).edit().clear().apply()
