@@ -56,11 +56,13 @@ async function fetchRows(table, col, key, { since, extraOr } = {}) {
 /** @param scope — пара+партнёр: при смене кэш сбрасывается */
 export async function syncDiary(uid, scope) {
   const now = Date.now();
-  const latest = await supabase.from('tombstones').select('deleted_at').order('deleted_at', { ascending: false }).limit(1);
-  const incremental = !latest.error; // нет миграции 003 — работаем по-старому (полная загрузка)
-  let c = incremental ? await loadCache(uid) : null;
+  let c = await loadCache(uid);
+  const cacheOk = c && c.scope === scope && now - c.syncedAt <= MAX_AGE_MS;
+  // Есть ли надгробия на сервере (миграция 003) — проверяем только при полной загрузке
+  const latest = cacheOk ? null : await supabase.from('tombstones').select('deleted_at').order('deleted_at', { ascending: false }).limit(1);
+  const incremental = cacheOk || !latest.error; // нет миграции 003 — работаем по-старому (полная загрузка)
 
-  if (!c || c.scope !== scope || now - c.syncedAt > MAX_AGE_MS) {
+  if (!cacheOk) {
     c = { scope, rows: {}, cursor: { tombstones: latest.data?.[0]?.deleted_at ?? EPOCH }, syncedAt: now };
     for (const [t, col, key] of TABLES) {
       const rows = await fetchRows(t, col, key);

@@ -41,12 +41,16 @@ class SyncCache(private val context: Context, private val sb: Supabase) {
 
     suspend fun sync(uid: String, scope: String): Raw {
         val now = System.currentTimeMillis()
-        val latest = runCatching { sb.select("tombstones", mapOf("select" to "deleted_at", "order" to "deleted_at.desc", "limit" to "1")) }
-        val incremental = latest.isSuccess // нет миграции 003 — полная загрузка каждый раз
-        var c = if (incremental) runCatching { JSONObject(file(uid).readText()) }.getOrNull() else null
+        var c = runCatching { JSONObject(file(uid).readText()) }.getOrNull()
+        val cacheOk = c != null && c.optString("scope") == scope && now - c.optLong("syncedAt") <= maxAgeMs
+        // Есть ли надгробия на сервере (миграция 003) — проверяем только при полной загрузке
+        val latest = if (cacheOk) null else runCatching {
+            sb.select("tombstones", mapOf("select" to "deleted_at", "order" to "deleted_at.desc", "limit" to "1"))
+        }
+        val incremental = cacheOk || latest?.isSuccess == true // нет миграции 003 — полная загрузка каждый раз
 
-        if (c == null || c.optString("scope") != scope || now - c.optLong("syncedAt") > maxAgeMs) {
-            val lastTomb = latest.getOrNull()?.objects()?.firstOrNull()?.optString("deleted_at")?.ifBlank { null } ?: epoch
+        if (!cacheOk || c == null) {
+            val lastTomb = latest?.getOrNull()?.objects()?.firstOrNull()?.optString("deleted_at")?.ifBlank { null } ?: epoch
             c = JSONObject().put("scope", scope).put("rows", JSONObject()).put("cursor", JSONObject().put("tombstones", lastTomb))
             for (t in tables) {
                 val rows = fetch(t.name, t.col, t.key)
