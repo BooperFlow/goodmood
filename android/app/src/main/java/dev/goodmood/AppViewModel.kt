@@ -212,6 +212,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun shareBackup() = act {
+        val text = dev.goodmood.data.Backup.make(repo)
+        dev.goodmood.data.Backup.share(getApplication(), text)
+    }
+
+    fun restoreBackup(uri: android.net.Uri) = act {
+        val r = dev.goodmood.data.Backup.restore(getApplication(), repo, uri)
+        toast(if (r.entries + r.answers > 0) "Восстановлено: записей ${r.entries}, ответов ${r.answers}" else "Всё уже на месте, восстанавливать нечего")
+    }
+
     fun dismissUpdate() { update = null }
 
     fun installUpdate() {

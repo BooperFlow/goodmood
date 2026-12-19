@@ -4,6 +4,7 @@
  * Мастер-ключ хранится только в IndexedDB этого браузера (неизвлекаемый CryptoKey).
  */
 import { supabase } from './supabase.js';
+import { clearCache } from './sync.js';
 import {
   b64url, deriveFromPassword, formatInvite, importAes, makeInvite, makeRecovery, openBytes, openEscrow,
   openInvite, parseInvite, randomBytes, recoveryParts, seal, sealEscrow, usernameError, usernameToEmail,
@@ -31,7 +32,7 @@ const saveMaster = async (userId, masterRaw) => {
   await idb('readwrite', (s) => s.put(key, userId));
   return key;
 };
-export const forgetKeys = () => idb('readwrite', (s) => s.clear()).catch(() => {});
+export const forgetKeys = () => Promise.all([idb('readwrite', (s) => s.clear()).catch(() => {}), clearCache()]);
 
 // ---------- Вход / регистрация ----------
 

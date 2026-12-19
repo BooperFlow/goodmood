@@ -83,6 +83,7 @@ fun SettingsScreen(vm: AppViewModel, showAgreement: () -> Unit) {
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::restoreBackup) }
 
     H1("Настройки")
 
@@ -168,6 +169,14 @@ fun SettingsScreen(vm: AppViewModel, showAgreement: () -> Unit) {
         } else InviteBox(vm)
         OutlinedButton(onClick = showAgreement, modifier = Modifier.fillMaxWidth()) { Text("Наши договорённости") }
         TextButton(onClick = { confirmLeave = true }) { Text("Выйти из пары", color = MaterialTheme.colorScheme.error) }
+    }
+
+    GmCard {
+        H2("Резервная копия")
+        Muted("Файл зашифрован — его можно хранить где угодно и отправлять партнёру. Если твои записи пропадут с сервера, открой свою копию или копию партнёра: твои записи вернутся.", size = 12)
+        OutlinedButton(onClick = vm::shareBackup, modifier = Modifier.fillMaxWidth()) { Text("Сохранить или отправить партнёру") }
+        OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*")) },
+            modifier = Modifier.fillMaxWidth()) { Text("Восстановить из копии") }
     }
 
     GmCard {

@@ -15,6 +15,7 @@ data class DiaryData(val entries: List<Entry>, val answers: List<Answer>, val fa
  */
 class Repo(context: Context, val sb: Supabase) {
     val vault = KeyVault(context)
+    val cache = SyncCache(context, sb)
     private val invites = context.getSharedPreferences("invites", Context.MODE_PRIVATE)
 
     @Volatile
@@ -58,6 +59,7 @@ class Repo(context: Context, val sb: Supabase) {
 
     fun signOutLocal() {
         vault.clear()
+        cache.clear()
         keys = null
         escrowChecked = false
         invites.edit().clear().apply()
@@ -98,6 +100,7 @@ class Repo(context: Context, val sb: Supabase) {
         val me = profiles.first { it.id == uid }
         val partner = profiles.firstOrNull { it.id != uid && it.coupleId != null && it.coupleId == me.coupleId }
         val couple = if (me.coupleId != null) sb.select("couples").objects().firstOrNull()?.toCouple() else null
+        scope = "${me.coupleId}:${partner?.id.orEmpty()}"
         return CoupleState(me, partner, couple)
     }
 
@@ -106,11 +109,15 @@ class Repo(context: Context, val sb: Supabase) {
         return null
     }
 
+    private var scope: String = ""
+    fun currentScope() = scope
+
     suspend fun loadDiary(): DiaryData {
         val k = keys ?: throw NeedsUnlockException()
-        val uid = sb.userId
+        val uid = sb.userId ?: throw ApiException("Нужно войти", 401)
         var failed = 0
-        val rawEntries = sb.select("entries", mapOf("order" to "id")).objects()
+        val raw = cache.sync(uid, scope)
+        val rawEntries = raw.entries
         val vis = rawEntries.associate { it.getString("id") to (it.getString("user_id") to it.getString("visibility")) }
         val entries = rawEntries.mapNotNull { o ->
             val mine = o.getString("user_id") == uid
@@ -122,14 +129,14 @@ class Repo(context: Context, val sb: Supabase) {
             val mood = tryOpen(keyList, o.getString("mood_enc"))?.toIntOrNull()
             if (mood == null || mood !in 1..5) { failed++; null } else o.toEntry(mood)
         }
-        val details = sb.select("entry_details", mapOf("order" to "entry_id")).objects().mapNotNull { o ->
+        val details = raw.details.mapNotNull { o ->
             val id = o.getString("entry_id")
             val (owner, visibility) = vis[id] ?: return@mapNotNull null
             val keyList = if (visibility == "shared") (if (owner == uid) k.coupleKeys else listOf(k.couple)) else listOf(k.personal)
             tryOpen(keyList, o.getString("data_enc"))?.let { txt -> runCatching { id to JSONObject(txt).toDetails() }.getOrNull() }
         }.toMap()
-        val reactions = sb.select("reactions", mapOf("order" to "id")).objects().map { it.toReaction() }.groupBy { it.entryId }
-        val answers = sb.select("daily_answers", mapOf("order" to "id")).objects().mapNotNull { o ->
+        val reactions = raw.reactions.map { it.toReaction() }.groupBy { it.entryId }
+        val answers = raw.answers.mapNotNull { o ->
             val keyList = if (o.getString("user_id") == uid) k.coupleKeys else listOf(k.couple)
             tryOpen(keyList, o.getString("answer_enc"))?.let { o.toAnswer(it) }
         }

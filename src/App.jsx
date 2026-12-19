@@ -143,7 +143,9 @@ function Main({ user, master, logout }) {
     if (table === 'daily_answers') toast(`${name} ответил(а) на вопрос дня`);
   }, [toast]);
 
-  const diary = useDiary(profile?.couple_id ? user.id : null, keys?.couple ? keys : null, { onRemoteEvent, onProfilesChange: reloadProfiles });
+  const diary = useDiary(profile?.couple_id ? user.id : null, keys?.couple ? keys : null, {
+    onRemoteEvent, onProfilesChange: reloadProfiles, scope: `${profile?.couple_id}:${partner?.id ?? ''}`,
+  });
 
   // Договорённости показываем один раз, когда пара собрана
   useEffect(() => {

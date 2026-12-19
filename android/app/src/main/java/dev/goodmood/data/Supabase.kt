@@ -214,6 +214,21 @@ class Supabase(context: Context) {
         })
     }
 
+    /** Вставить строки, пропуская уже существующие. @return сколько реально вставлено */
+    suspend fun insertIgnoringDuplicates(table: String, rows: List<JSONObject>, onConflict: String): Int {
+        var n = 0
+        for (chunk in rows.chunked(500)) {
+            if (chunk.isEmpty()) continue
+            val res = authed {
+                it.url(restUrl(table, mapOf("on_conflict" to onConflict, "select" to onConflict.substringBefore(','))))
+                    .post(JSONArray(chunk).toString().toRequestBody(json))
+                    .header("Prefer", "return=representation,resolution=ignore-duplicates")
+            }
+            n += JSONArray(res).length()
+        }
+        return n
+    }
+
     suspend fun update(table: String, filter: Map<String, String>, patch: JSONObject) {
         authed { it.url(restUrl(table, filter)).patch(patch.toString().toRequestBody(json)).header("Prefer", "return=minimal") }
     }

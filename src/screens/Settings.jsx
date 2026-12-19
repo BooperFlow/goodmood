@@ -7,6 +7,7 @@ import { emailToUsername } from '../lib/crypto.js';
 import { helpPartnerRecover, leaveCouple } from '../lib/vault.js';
 import { setTheme } from '../lib/theme.js';
 import InviteBox from '../components/InviteBox.jsx';
+import { backupFileName, makeBackup, restoreBackup } from '../lib/backup.js';
 import { Segmented, useApp } from '../components/ui.jsx';
 
 function Toggle({ label, hint, checked, onChange, disabled }) {
@@ -81,6 +82,36 @@ export default function Settings() {
       setRecoveryCode(await helpPartnerRecover(keys));
     } catch (e) {
       toast(humanError(e), 'error');
+    }
+  }
+
+  const scope = `${profile.couple_id}:${partner?.id ?? ''}`;
+
+  async function backup(shareIt) {
+    try {
+      const text = await makeBackup(user.id, scope);
+      const file = new File([text], backupFileName(), { type: 'application/json' });
+      if (shareIt && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], text: 'Резервная копия GoodMood (зашифрована)' });
+      } else {
+        download(file.name, text, 'application/json');
+      }
+    } catch (e) {
+      if (e?.name !== 'AbortError') toast(humanError(e), 'error');
+    }
+  }
+
+  async function restore(e) {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const r = await restoreBackup(user.id, await f.text());
+      const n = r.entries + r.answers;
+      toast(n ? `Восстановлено: записей ${r.entries}, ответов ${r.answers}` : 'Всё уже на месте, восстанавливать нечего');
+      reloadProfiles();
+    } catch (err) {
+      toast(humanError(err), 'error');
     }
   }
 
@@ -168,6 +199,16 @@ export default function Settings() {
         )}
         <button className="btn ghost" onClick={showAgreement}>Наши договорённости</button>
         <button className="btn danger ghost" onClick={leave}>Выйти из пары</button>
+      </section>
+
+      <section className="card form">
+        <h2>Резервная копия</h2>
+        <p className="muted small">Файл зашифрован — его можно хранить где угодно и отправлять партнёру. Если твои записи пропадут с сервера, открой свою копию или копию партнёра: твои записи вернутся.</p>
+        <div className="btn-row">
+          <button className="btn" onClick={() => backup(false)}>Сохранить копию</button>
+          <button className="btn" onClick={() => backup(true)}>Отправить партнёру</button>
+          <label className="btn">Восстановить из копии<input type="file" accept="application/json,.json" hidden onChange={restore} /></label>
+        </div>
       </section>
 
       <section className="card form">

@@ -8,7 +8,7 @@
 drop trigger if exists on_auth_user_created on auth.users;
 
 drop table if exists
-  public.account_recovery, public.key_escrow, public.push_subscriptions,
+  public.tombstones, public.account_recovery, public.key_escrow, public.push_subscriptions,
   public.daily_answers, public.reactions, public.entry_details, public.entries,
   public.profiles, public.couples
   cascade;
@@ -22,7 +22,8 @@ drop function if exists
   public.is_partner(uuid), public.my_couple_id(), public.gen_invite_code(),
   public.handle_new_user(), public.goodmood_notify(),
   public.goodmood_push_url(), public.goodmood_push_secret(),
-  public.diary_version(), public.touch_updated_at()
+  public.diary_version(), public.touch_updated_at(), public.goodmood_tombstone(),
+  public.goodmood_cleanup(), public.goodmood_set_invite_time()
   cascade;
 
 -- Старые тестовые аккаунты (без них не будет «логин уже занят»)

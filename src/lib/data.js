@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './supabase.js';
 import { openText, seal } from './crypto.js';
+import { syncDiary } from './sync.js';
 
 async function fetchAll(table, orderBy) {
   const out = [];
@@ -55,7 +56,7 @@ async function decryptAll(raw, keys, userId) {
   return { entries, details, reactions: raw.reactions, answers, failed };
 }
 
-export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange } = {}) {
+export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange, scope } = {}) {
   const [raw, setRaw] = useState({ entries: [], details: [], reactions: [], answers: [], failed: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -63,6 +64,8 @@ export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange } = {})
   const cbs = useRef({});
   const keysRef = useRef(keys);
   keysRef.current = keys;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   cbs.current = { onRemoteEvent, onProfilesChange };
 
   const versionRef = useRef(null);
@@ -73,12 +76,7 @@ export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange } = {})
       const { data: version, error: vErr } = await supabase.rpc('diary_version');
       const v = vErr ? null : version;
       if (!force && v && v === versionRef.current) return;
-      const [entries, details, reactions, answers] = await Promise.all([
-        fetchAll('entries', 'id'),
-        fetchAll('entry_details', 'entry_id'),
-        fetchAll('reactions', 'id'),
-        fetchAll('daily_answers', 'id'),
-      ]);
+      const { entries, details, reactions, answers } = await syncDiary(userId, scopeRef.current);
       setRaw(await decryptAll({ entries, details, reactions, answers }, keysRef.current, userId));
       versionRef.current = v;
       setError(null);
