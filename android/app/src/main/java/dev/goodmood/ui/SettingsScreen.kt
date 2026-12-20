@@ -154,8 +154,6 @@ fun SettingsScreen(vm: AppViewModel, showAgreement: () -> Unit) {
         }
     }
 
-    SleepSettings(vm)
-
     GmCard {
         H2("Пара")
         if (c.partner != null) {

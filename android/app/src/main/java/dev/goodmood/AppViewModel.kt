@@ -41,6 +41,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val uiPrefs = app.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
     var theme by mutableStateOf(uiPrefs.getString("theme", "system") ?: "system"); private set
 
+    /** Что открыто в «Итогах»: calendar | stats */
+    var statsView: String
+        get() = statsViewState
+        set(v) { statsViewState = v; uiPrefs.edit().putString("stats_view", v).apply() }
+    private var statsViewState by mutableStateOf(uiPrefs.getString("stats_view", "calendar") ?: "calendar")
+
     fun setThemeMode(t: String) { theme = t; uiPrefs.edit().putString("theme", t).apply() }
 
     private val messages = Channel<String>(Channel.BUFFERED)
@@ -174,6 +180,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             sb.signOut()
             repo.signOutLocal()
             SleepSync.clear(g)
+            dev.goodmood.data.SleepAnalysis.clear(g)
             lastVersion = null
             needsUnlock = false
             WidgetData.clear(g)
@@ -233,6 +240,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             !quietIfEmpty -> toast("За эту ночь сна в Health Connect пока нет. Проверь, что приложение часов передаёт туда сон")
         }
     }
+
+    var sleepImport by mutableStateOf<String?>(null); private set
+
+    /** Загрузить ночи (из архива Samsung Health или истории Health Connect) */
+    private fun importNights(read: suspend () -> List<dev.goodmood.data.SleepReport>) {
+        if (sleepImport != null) return
+        viewModelScope.launch {
+            try {
+                sleepImport = "Читаю данные…"
+                val nights = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { read() }
+                if (nights.isEmpty()) { toast("Ночей не нашлось"); return@launch }
+                repo.saveSleepMany(nights) { sleepImport = "Загружаю… $it из ${nights.size}" }
+                toast("Загружено ночей: ${nights.size} (с ${dev.goodmood.data.Dates.short(nights.first().day)} по ${dev.goodmood.data.Dates.short(nights.last().day)}) 😴")
+                refresh(silent = true)
+            } catch (e: Exception) {
+                toast(e.message ?: "Не получилось загрузить")
+            } finally {
+                sleepImport = null
+            }
+        }
+    }
+
+    fun importSamsungZip(uri: android.net.Uri) = importNights {
+        getApplication<Application>().contentResolver.openInputStream(uri)?.use { dev.goodmood.data.SamsungImport.nightsFromZip(it) }
+            ?: throw dev.goodmood.data.ApiException("Не получилось открыть файл")
+    }
+
+    fun importHealthConnect(days: Long) = importNights { dev.goodmood.data.HealthSleep.readNights(g, days) }
 
     // ---------- Обновления ----------
 

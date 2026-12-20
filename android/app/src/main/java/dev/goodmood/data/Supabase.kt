@@ -214,6 +214,18 @@ class Supabase(context: Context) {
         })
     }
 
+    /** Вставить или обновить много строк (по ключу onConflict) */
+    suspend fun upsertMany(table: String, rows: List<JSONObject>, onConflict: String) {
+        for (chunk in rows.chunked(200)) {
+            if (chunk.isEmpty()) continue
+            authed {
+                it.url(restUrl(table, mapOf("on_conflict" to onConflict)))
+                    .post(JSONArray(chunk).toString().toRequestBody(json))
+                    .header("Prefer", "return=minimal,resolution=merge-duplicates")
+            }
+        }
+    }
+
     /** Вставить строки, пропуская уже существующие. @return сколько реально вставлено */
     suspend fun insertIgnoringDuplicates(table: String, rows: List<JSONObject>, onConflict: String): Int {
         var n = 0

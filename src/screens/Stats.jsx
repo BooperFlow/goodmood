@@ -5,6 +5,7 @@ import {
   avg, coupleStats, distribution, inPeriod, round1, sleepBuckets, tagImpact, topCounts, weekdayPattern,
 } from '../lib/stats.js';
 import { Empty, Segmented, useApp } from '../components/ui.jsx';
+import Calendar from './Calendar.jsx';
 
 const PERIODS = [{ k: 7, label: '7 дн' }, { k: 30, label: '30 дн' }, { k: 90, label: '90 дн' }, { k: 0, label: 'Всё' }];
 
@@ -16,7 +17,21 @@ function Bar({ value, max = 5, color }) {
   );
 }
 
+// «Итоги»: календарь и статистика в одной вкладке
 export default function Stats() {
+  const [view, setView] = useState(() => localStorage.getItem('gm-stats-view') || 'calendar');
+  const pick = (v) => { setView(v); localStorage.setItem('gm-stats-view', v); };
+  return (
+    <>
+      <div className="view-switch">
+        <Segmented value={view} onChange={pick} options={[{ k: 'calendar', label: '📅 Календарь' }, { k: 'stats', label: '📊 Статистика' }]} />
+      </div>
+      {view === 'calendar' ? <Calendar /> : <StatsView />}
+    </>
+  );
+}
+
+function StatsView() {
   const { user, partner, entries } = useApp();
   const [who, setWho] = useState('me');
   const [period, setPeriod] = useState(30);

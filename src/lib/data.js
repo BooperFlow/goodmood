@@ -199,3 +199,19 @@ export async function updateProfile(userId, patch) {
   const { error } = await supabase.from('profiles').update(patch).eq('id', userId);
   if (error) throw error;
 }
+
+/** Сохранить отчёты о сне (импорт). Шифруются ключом пары; один отчёт на день — повтор перезаписывает. */
+export async function saveSleepReports(keys, userId, reports, onProgress) {
+  const key = keys.couple ?? keys.personal;
+  let done = 0;
+  for (let i = 0; i < reports.length; i += 200) {
+    const chunk = await Promise.all(reports.slice(i, i + 200).map(async ({ day, ...data }) => ({
+      user_id: userId, day, data_enc: await seal(key, JSON.stringify(data)),
+    })));
+    const { error } = await supabase.from('sleep_reports').upsert(chunk, { onConflict: 'user_id,day' });
+    if (error) throw error;
+    done += chunk.length;
+    onProgress?.(done);
+  }
+  return done;
+}

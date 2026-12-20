@@ -45,7 +45,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.goodmood.ui.AuthScreen
-import dev.goodmood.ui.CalendarScreen
+import dev.goodmood.ui.SleepScreen
 import dev.goodmood.ui.DaySheet
 import dev.goodmood.ui.EntrySheet
 import dev.goodmood.ui.FormArgs
@@ -62,7 +62,7 @@ import dev.goodmood.ui.UnlockScreen
 import kotlinx.coroutines.delay
 
 enum class Tab(val icon: String, val label: String) {
-    Today("☀️", "Сегодня"), Calendar("📅", "Календарь"), Question("💬", "Вопрос"), Stats("📊", "Итоги"), Settings("⚙️", "Ещё")
+    Today("☀️", "Сегодня"), Sleep("😴", "Сон"), Question("💬", "Вопрос"), Stats("📊", "Итоги"), Settings("⚙️", "Ещё")
 }
 
 class MainActivity : ComponentActivity() {
@@ -137,7 +137,11 @@ private fun SignedIn(vm: AppViewModel, pendingIntent: androidx.compose.runtime.M
     LaunchedEffect(pendingIntent.value, vm.couple?.me?.coupleId) {
         val i = pendingIntent.value ?: return@LaunchedEffect
         if (vm.couple?.me?.coupleId == null) return@LaunchedEffect
-        i.getStringExtra(MainActivity.EXTRA_TAB)?.let { t -> Tab.entries.firstOrNull { it.name == t }?.let { tab = it } }
+        i.getStringExtra(MainActivity.EXTRA_TAB)?.let { t ->
+            // Календарь теперь внутри «Итогов» (виджет «Месяц» открывает его)
+            if (t == "Calendar") { vm.statsView = "calendar"; tab = Tab.Stats }
+            else Tab.entries.firstOrNull { it.name == t }?.let { tab = it }
+        }
         i.getIntExtra(MainActivity.EXTRA_MOOD, 0).takeIf { it in 1..5 }?.let { form = FormArgs(day = dev.goodmood.data.Dates.today(), mood = it) }
         if (i.getBooleanExtra(MainActivity.EXTRA_OPEN_FORM, false)) form = FormArgs(day = dev.goodmood.data.Dates.today())
         if (i.getBooleanExtra(MainActivity.EXTRA_PARTNER_HISTORY, false)) { tab = Tab.Today; partnerHistory = true }
@@ -185,9 +189,9 @@ private fun SignedIn(vm: AppViewModel, pendingIntent: androidx.compose.runtime.M
             ) {
                 when (tab) {
                     Tab.Today -> TodayScreen(vm, { form = it }, { tab = it })
-                    Tab.Calendar -> CalendarScreen(vm) { day = it }
+                    Tab.Sleep -> SleepScreen(vm)
                     Tab.Question -> QuestionScreen(vm)
-                    Tab.Stats -> StatsScreen(vm)
+                    Tab.Stats -> StatsScreen(vm) { day = it }
                     Tab.Settings -> SettingsScreen(vm) { agreement = true }
                 }
                 Spacer(Modifier.height(24.dp))

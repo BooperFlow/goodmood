@@ -44,8 +44,8 @@ fun SleepSettings(vm: AppViewModel) {
     val background = HealthSleep.READ_BACKGROUND in granted
 
     GmCard {
-        H2("Сон с часов 😴")
-        Muted("Каждое утро GoodMood берёт прошлую ночь из Health Connect и отправляет отчёт партнёру: сколько спал(а), " +
+        H2("Каждое утро сам (Health Connect)")
+        Muted("GoodMood берёт прошлую ночь из Health Connect и отправляет отчёт партнёру: сколько спал(а), " +
             "когда лёг(легла) и встал(а), фазы сна. Отчёт шифруется так же, как записи.", size = 13)
         when {
             status == HealthSleep.Status.Unsupported ->
@@ -71,6 +71,9 @@ fun SleepSettings(vm: AppViewModel) {
                     Text("Разрешить в фоне")
                 }
                 OutlinedButton(onClick = { vm.sendSleepNow() }, modifier = Modifier.fillMaxWidth()) { Text("Отправить сон за эту ночь") }
+                val history = HealthSleep.READ_HISTORY in granted
+                OutlinedButton(onClick = { vm.importHealthConnect(if (history) 365 else 30) }, enabled = vm.sleepImport == null,
+                    modifier = Modifier.fillMaxWidth()) { Text(if (history) "Загрузить историю за год" else "Загрузить историю за 30 дней") }
                 TextButton(onClick = { enabled = false; vm.setSleepSharing(false) }) { Text("Не отправлять мой сон") }
             }
         }

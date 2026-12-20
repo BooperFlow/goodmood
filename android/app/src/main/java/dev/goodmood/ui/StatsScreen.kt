@@ -30,7 +30,14 @@ import dev.goodmood.data.Entry
 import dev.goodmood.data.Stats
 
 @Composable
-fun StatsScreen(vm: AppViewModel) {
+fun StatsScreen(vm: AppViewModel, openDay: (String) -> Unit) {
+    // «Итоги»: календарь и статистика в одной вкладке
+    Segmented(vm.statsView, listOf("calendar" to "📅 Календарь", "stats" to "📊 Статистика")) { vm.statsView = it }
+    if (vm.statsView == "calendar") CalendarScreen(vm, openDay) else StatsView(vm)
+}
+
+@Composable
+private fun StatsView(vm: AppViewModel) {
     val c = vm.couple ?: return
     var who by rememberSaveable { mutableStateOf("me") }
     var period by rememberSaveable { mutableIntStateOf(30) }

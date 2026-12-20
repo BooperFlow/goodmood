@@ -87,6 +87,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.glance.appwidget)
     implementation(libs.health.connect)
+    implementation(libs.mlkit.genai.prompt) // Gemini Nano на устройстве (разбор сна)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517") // настоящий org.json для юнит-тестов
 }

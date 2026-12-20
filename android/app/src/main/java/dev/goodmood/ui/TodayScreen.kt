@@ -20,7 +20,9 @@ import dev.goodmood.AppViewModel
 import dev.goodmood.Tab
 import dev.goodmood.data.Dates
 import dev.goodmood.data.Entry
+import dev.goodmood.data.SleepAnalysis
 import dev.goodmood.data.SleepReport
+import androidx.compose.foundation.clickable
 import dev.goodmood.data.SleepSync
 import dev.goodmood.data.Stats
 import dev.goodmood.data.fmtMinutes
@@ -111,10 +113,10 @@ fun SleepCard(vm: AppViewModel, openTab: (Tab) -> Unit) {
     val ctx = LocalContext.current
     if (mine == null && theirs == null) {
         // Подсказка, пока сон не подключён (утром, чтобы не мозолить глаза весь день)
-        if (!SleepSync.enabled(ctx) && LocalTime.now().hour < 13) GmCard(onClick = { openTab(Tab.Settings) }) {
+        if (!SleepSync.enabled(ctx) && LocalTime.now().hour < 13) GmCard(onClick = { openTab(Tab.Sleep) }) {
             Muted("Сон 😴")
-            Text("Делись сном с часов автоматически: Mi Fitness, Samsung Health и др.", fontWeight = FontWeight.SemiBold)
-            Muted("Подключить в настройках →")
+            Text("Как сон влияет на настроение? Загрузи данные из Samsung Health", fontWeight = FontWeight.SemiBold)
+            Muted("Открыть «Сон» →")
         }
         return
     }
@@ -122,11 +124,15 @@ fun SleepCard(vm: AppViewModel, openTab: (Tab) -> Unit) {
         H2("Сон 😴")
         mine?.let { SleepRow("Я", c.me.color, it) }
         theirs?.let { SleepRow(c.partner!!.displayName, c.partner.color, it) }
+        // Короткий вывод из разбора (подробно — во вкладке «Сон»)
+        if (mine != null) SleepAnalysis.facts(vm.sleep, vm.entries, vm.userId)?.let { SleepAnalysis.rules(it).firstOrNull() }?.let {
+            Muted("$it  Подробнее →", size = 13, modifier = Modifier.clickable { openTab(Tab.Sleep) })
+        }
     }
 }
 
 @Composable
-private fun SleepRow(who: String, color: String, r: SleepReport) {
+internal fun SleepRow(who: String, color: String, r: SleepReport) {
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.padding(top = 5.dp)) { PersonDot(color, 10) }
         Column {

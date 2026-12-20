@@ -15,7 +15,7 @@ import java.time.ZoneId
 
 /**
  * Отчёт о сне за ночь. Тот же JSON, что читает веб (src/lib/sleep.js):
- * {start, end, asleep_min, deep_min, light_min, rem_min, awake_min, source}
+ * {start, end, asleep_min, deep_min, light_min, rem_min, awake_min, source, score}
  * day — дата пробуждения.
  */
 data class SleepReport(
@@ -30,18 +30,20 @@ data class SleepReport(
     val remMin: Int? = null,
     val awakeMin: Int? = null,
     val source: String? = null,
+    val score: Int? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("start", start).put("end", end).put("asleep_min", asleepMin)
         .put("deep_min", deepMin ?: JSONObject.NULL).put("light_min", lightMin ?: JSONObject.NULL)
         .put("rem_min", remMin ?: JSONObject.NULL).put("awake_min", awakeMin ?: JSONObject.NULL)
         .put("source", source ?: JSONObject.NULL)
+        .put("score", score ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(o: JSONObject, id: String?, userId: String?, day: String): SleepReport? = runCatching {
             fun int(k: String) = if (!o.has(k) || o.isNull(k)) null else o.getInt(k)
             SleepReport(id, userId, day, o.getString("start"), o.getString("end"), o.getInt("asleep_min"),
-                int("deep_min"), int("light_min"), int("rem_min"), int("awake_min"), o.optStringOrNull("source"))
+                int("deep_min"), int("light_min"), int("rem_min"), int("awake_min"), o.optStringOrNull("source"), int("score"))
         }.getOrNull()
     }
 }
@@ -62,7 +64,8 @@ object HealthSleep {
     const val PROVIDER = "com.google.android.apps.healthdata"
     val READ_SLEEP = HealthPermission.getReadPermission(SleepSessionRecord::class)
     const val READ_BACKGROUND = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
-    val PERMISSIONS = setOf(READ_SLEEP, READ_BACKGROUND)
+    const val READ_HISTORY = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+    val PERMISSIONS = setOf(READ_SLEEP, READ_BACKGROUND, READ_HISTORY)
 
     enum class Status { Ready, NeedsInstall, Unsupported }
 
@@ -100,54 +103,86 @@ object HealthSleep {
         "com.withings.wiscale2" to "Withings",
     )
 
-    /**
-     * Сон, закончившийся сегодня (главный — самый длинный; соседние куски
-     * той же ночи с разрывом до часа приклеиваются). null — данных нет.
-     */
-    suspend fun readLastNight(ctx: Context): SleepReport? {
-        val zone = ZoneId.systemDefault()
+    private fun stageType(t: Int) = when (t) {
+        SleepSessionRecord.STAGE_TYPE_DEEP -> StageType.Deep
+        SleepSessionRecord.STAGE_TYPE_LIGHT -> StageType.Light
+        SleepSessionRecord.STAGE_TYPE_REM -> StageType.Rem
+        SleepSessionRecord.STAGE_TYPE_SLEEPING -> StageType.Sleep
+        SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED,
+        SleepSessionRecord.STAGE_TYPE_OUT_OF_BED -> StageType.Awake
+        else -> null
+    }
+
+    /** Ночи за последние days дней (по дате пробуждения) */
+    suspend fun readNights(ctx: Context, days: Long): List<SleepReport> {
         val now = Instant.now()
-        val today = Dates.today()
-        val records = client(ctx).readRecords(
-            ReadRecordsRequest(SleepSessionRecord::class, TimeRangeFilter.between(now.minus(Duration.ofHours(36)), now))
-        ).records.filter { it.endTime.atZone(zone).toLocalDate().toString() == today }
-        val main = records.maxByOrNull { Duration.between(it.startTime, it.endTime) } ?: return null
-        var from = main.startTime
-        var to = main.endTime
+        val zone = ZoneId.systemDefault()
+        val out = mutableListOf<SleepSession>()
+        var pageToken: String? = null
+        do {
+            val res = client(ctx).readRecords(ReadRecordsRequest(
+                SleepSessionRecord::class, TimeRangeFilter.between(now.minus(Duration.ofDays(days)).minus(Duration.ofHours(12)), now),
+                pageSize = 1000, pageToken = pageToken,
+            ))
+            res.records.forEach { r ->
+                val pkg = r.metadata.dataOrigin.packageName
+                out += SleepSession(
+                    r.startTime.toEpochMilli(), r.endTime.toEpochMilli(),
+                    (r.endZoneOffset ?: zone.rules.getOffset(r.endTime)).totalSeconds / 60,
+                    r.stages.mapNotNull { st -> stageType(st.stage)?.let { SleepStage(st.startTime.toEpochMilli(), st.endTime.toEpochMilli(), it) } },
+                    SOURCES[pkg] ?: pkg,
+                )
+            }
+            pageToken = res.pageToken
+        } while (pageToken != null)
+        return buildNights(out)
+    }
+
+    /** Сон, закончившийся сегодня. null — данных нет */
+    suspend fun readLastNight(ctx: Context): SleepReport? = readNights(ctx, 2).lastOrNull { it.day == Dates.today() }
+}
+
+// ---------- Ночи из отдельных отрезков сна (та же логика в вебе: src/lib/sleep.js → buildNights) ----------
+
+enum class StageType { Deep, Light, Rem, Awake, Sleep }
+data class SleepStage(val start: Long, val end: Long, val type: StageType)
+data class SleepSession(
+    val start: Long, val end: Long, val offsetMin: Int,
+    val stages: List<SleepStage> = emptyList(), val source: String? = null, val score: Int? = null,
+)
+
+/** Группируем по дате пробуждения; ночь = самый длинный отрезок + соседние (разрыв до часа) */
+fun buildNights(sessions: List<SleepSession>): List<SleepReport> {
+    val hour = 3600_000L
+    fun mins(a: Long, b: Long) = Math.round((b - a) / 60000.0).toInt()
+    val byDay = sessions.filter { it.end > it.start }.groupBy {
+        Instant.ofEpochMilli(it.end + it.offsetMin * 60_000L).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString()
+    }
+    return byDay.map { (day, list) ->
+        val main = list.maxBy { it.end - it.start }
         val night = mutableListOf(main)
-        var grew = true
+        var from = main.start; var to = main.end; var grew = true
         while (grew) {
             grew = false
-            for (r in records) if (r !in night &&
-                r.endTime.plus(Duration.ofHours(1)) >= from && r.startTime.minus(Duration.ofHours(1)) <= to
-            ) {
+            for (r in list) if (r !in night && r.end + hour >= from && r.start - hour <= to) {
                 night += r; grew = true
-                if (r.startTime < from) from = r.startTime
-                if (r.endTime > to) to = r.endTime
+                from = minOf(from, r.start); to = maxOf(to, r.end)
             }
         }
-
-        fun minutes(types: Set<Int>) = night.sumOf { s ->
-            s.stages.filter { it.stage in types }.sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
-        }.toInt()
-        val deep = minutes(setOf(SleepSessionRecord.STAGE_TYPE_DEEP))
-        val light = minutes(setOf(SleepSessionRecord.STAGE_TYPE_LIGHT))
-        val rem = minutes(setOf(SleepSessionRecord.STAGE_TYPE_REM))
-        val plain = minutes(setOf(SleepSessionRecord.STAGE_TYPE_SLEEPING))
-        val awake = minutes(setOf(SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED,
-            SleepSessionRecord.STAGE_TYPE_OUT_OF_BED))
+        fun sum(t: StageType) = night.sumOf { s -> s.stages.filter { it.type == t }.sumOf { mins(it.start, it.end) } }
+        val deep = sum(StageType.Deep); val light = sum(StageType.Light); val rem = sum(StageType.Rem)
+        val plain = sum(StageType.Sleep); val awake = sum(StageType.Awake)
         val hasStages = night.any { it.stages.isNotEmpty() }
-        val total = night.sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }.toInt()
+        val total = night.sumOf { mins(it.start, it.end) }
         val asleep = (deep + light + rem + plain).takeIf { it > 0 } ?: (total - awake).coerceAtLeast(0)
         val detailed = hasStages && deep + light + rem > 0
-        val pkg = main.metadata.dataOrigin.packageName
-        return SleepReport(
-            day = today, start = from.toString(), end = to.toString(), asleepMin = asleep,
-            deepMin = if (detailed) deep else null, lightMin = if (detailed) light else null,
+        SleepReport(
+            day = day, start = Instant.ofEpochMilli(from).toString(), end = Instant.ofEpochMilli(to).toString(),
+            asleepMin = asleep, deepMin = if (detailed) deep else null, lightMin = if (detailed) light else null,
             remMin = if (detailed) rem else null, awakeMin = if (hasStages) awake else null,
-            source = SOURCES[pkg] ?: pkg,
+            source = main.source, score = night.mapNotNull { it.score }.maxOrNull(),
         )
-    }
+    }.sortedBy { it.day }
 }
 
 /** Отправка отчёта о сне партнёру: включается в настройках, работает и в фоне */

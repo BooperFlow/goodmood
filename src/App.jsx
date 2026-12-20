@@ -9,16 +9,16 @@ import { forgetKeys, loadKeys, loadMaster } from './lib/vault.js';
 import { useTheme } from './lib/theme.js';
 import Pairing from './screens/Pairing.jsx';
 import Today from './screens/Today.jsx';
-import Calendar from './screens/Calendar.jsx';
 import Question from './screens/Question.jsx';
 import Stats from './screens/Stats.jsx';
 import Settings from './screens/Settings.jsx';
+import Sleep from './screens/Sleep.jsx';
 import EntryForm from './screens/EntryForm.jsx';
 import DayView from './screens/DayView.jsx';
 
 const TABS = [
   { k: 'today', icon: '☀️', label: 'Сегодня' },
-  { k: 'calendar', icon: '📅', label: 'Календарь' },
+  { k: 'sleep', icon: '😴', label: 'Сон' },
   { k: 'question', icon: '💬', label: 'Вопрос' },
   { k: 'stats', icon: '📊', label: 'Итоги' },
   { k: 'settings', icon: '⚙️', label: 'Ещё' },
@@ -195,7 +195,7 @@ function Main({ user, master, logout }) {
   if (!profile || !keys) return <div className="splash">🌤️</div>;
   if (!profile.couple_id) return <Pairing keys={keys} onPaired={reloadProfiles} onLogout={logout} />;
 
-  const Screen = { today: Today, calendar: Calendar, question: Question, stats: Stats, settings: Settings }[tab] ?? Today;
+  const Screen = { today: Today, sleep: Sleep, calendar: Stats, question: Question, stats: Stats, settings: Settings }[tab] ?? Today;
 
   return (
     <AppCtx.Provider value={ctx}>

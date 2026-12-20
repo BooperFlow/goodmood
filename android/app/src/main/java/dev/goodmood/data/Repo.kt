@@ -195,6 +195,21 @@ class Repo(context: Context, val sb: Supabase) {
         sb.insert("sleep_reports", JSONObject().put("day", r.day).put("data_enc", enc), upsertOn = "user_id,day")
     }
 
+    /** Импорт многих ночей разом (архив Samsung Health, история Health Connect) */
+    suspend fun saveSleepMany(list: List<SleepReport>, onProgress: (Int) -> Unit = {}) {
+        val k = keys ?: throw NeedsUnlockException()
+        val uid = sb.userId ?: throw ApiException("Нужно войти", 401)
+        val key = k.couple ?: k.personal
+        var done = 0
+        for (chunk in list.chunked(200)) {
+            sb.upsertMany("sleep_reports", chunk.map {
+                JSONObject().put("user_id", uid).put("day", it.day).put("data_enc", Crypto.seal(key, it.toJson().toString()))
+            }, "user_id,day")
+            done += chunk.size
+            onProgress(done)
+        }
+    }
+
     fun openSleep(o: JSONObject): SleepReport? {
         val k = keys ?: return null
         val uid = sb.userId
