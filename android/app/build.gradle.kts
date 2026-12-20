@@ -63,6 +63,10 @@ android {
         buildConfig = true
         resValues = true
     }
+    // Общие с вебом данные (вопросы дня) — кладутся в APK как ресурсы
+    sourceSets {
+        getByName("main") { resources.srcDir(rootProject.file("../shared")) }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -82,5 +86,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.glance.appwidget)
+    implementation(libs.health.connect)
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517") // настоящий org.json для юнит-тестов
 }

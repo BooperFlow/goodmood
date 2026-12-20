@@ -7,7 +7,10 @@ import org.json.JSONObject
 
 data class CoupleState(val me: Profile, val partner: Profile?, val couple: Couple?)
 
-data class DiaryData(val entries: List<Entry>, val answers: List<Answer>, val failed: Int = 0)
+data class DiaryData(
+    val entries: List<Entry>, val answers: List<Answer>, val failed: Int = 0,
+    val sleep: List<SleepReport> = emptyList(),
+)
 
 /**
  * Высокоуровневые операции над теми же таблицами, что и веб-версия.
@@ -140,9 +143,10 @@ class Repo(context: Context, val sb: Supabase) {
             val keyList = if (o.getString("user_id") == uid) k.coupleKeys else listOf(k.couple)
             tryOpen(keyList, o.getString("answer_enc"))?.let { o.toAnswer(it) }
         }
+        val sleep = raw.sleep.mapNotNull(::openSleep)
         val merged = entries.map { it.copy(details = details[it.id], reactions = reactions[it.id].orEmpty()) }
             .sortedWith(compareBy({ it.day }, { it.createdAt }))
-        return DiaryData(merged, answers, failed)
+        return DiaryData(merged, answers, failed, sleep)
     }
 
     // ---------- Записи ----------
@@ -180,6 +184,23 @@ class Repo(context: Context, val sb: Supabase) {
         val enc = Crypto.seal(keys?.couple ?: throw ApiException("Нет ключа пары"), text)
         if (existingId != null) sb.update("daily_answers", mapOf("id" to "eq.$existingId"), JSONObject().put("answer_enc", enc))
         else sb.insert("daily_answers", JSONObject().put("day", day).put("answer_enc", enc))
+    }
+
+    // ---------- Сон ----------
+
+    /** Отчёт о сне шифруется ключом пары (виден партнёру); без пары — личным ключом */
+    suspend fun saveSleep(r: SleepReport) {
+        val k = keys ?: throw NeedsUnlockException()
+        val enc = Crypto.seal(k.couple ?: k.personal, r.toJson().toString())
+        sb.insert("sleep_reports", JSONObject().put("day", r.day).put("data_enc", enc), upsertOn = "user_id,day")
+    }
+
+    fun openSleep(o: JSONObject): SleepReport? {
+        val k = keys ?: return null
+        val uid = sb.userId
+        val keyList = if (o.getString("user_id") == uid) k.coupleKeys + listOf(k.personal) else listOf(k.couple)
+        val txt = tryOpen(keyList, o.getString("data_enc")) ?: return null
+        return runCatching { SleepReport.fromJson(JSONObject(txt), o.getString("id"), o.getString("user_id"), o.getString("day")) }.getOrNull()
     }
 
     suspend fun partnerAnswered(day: String): Boolean =

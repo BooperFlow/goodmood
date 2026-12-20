@@ -8,7 +8,7 @@
 drop trigger if exists on_auth_user_created on auth.users;
 
 drop table if exists
-  public.tombstones, public.account_recovery, public.key_escrow, public.push_subscriptions,
+  public.sleep_reports, public.tombstones, public.account_recovery, public.key_escrow, public.push_subscriptions,
   public.daily_answers, public.reactions, public.entry_details, public.entries,
   public.profiles, public.couples
   cascade;

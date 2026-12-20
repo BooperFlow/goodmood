@@ -53,11 +53,17 @@ async function decryptAll(raw, keys, userId) {
     const txt = await tryOpen(mine(a) ? coupleKeys : [keys.couple], a.answer_enc);
     return txt == null ? null : { ...a, answer: txt };
   }))).filter(Boolean);
-  return { entries, details, reactions: raw.reactions, answers, failed };
+  // Сон: {start, end, asleep_min, deep_min, light_min, rem_min, awake_min, source}
+  const sleep = (await Promise.all((raw.sleep ?? []).map(async (r) => {
+    const txt = await tryOpen(mine(r) ? [...coupleKeys, keys.personal] : [keys.couple], r.data_enc);
+    if (txt == null) return null;
+    try { return { id: r.id, user_id: r.user_id, day: r.day, ...JSON.parse(txt) }; } catch { return null; }
+  }))).filter(Boolean);
+  return { entries, details, reactions: raw.reactions, answers, sleep, failed };
 }
 
 export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange, scope } = {}) {
-  const [raw, setRaw] = useState({ entries: [], details: [], reactions: [], answers: [], failed: 0 });
+  const [raw, setRaw] = useState({ entries: [], details: [], reactions: [], answers: [], sleep: [], failed: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const timer = useRef(null);
@@ -76,8 +82,7 @@ export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange, scope 
       const { data: version, error: vErr } = await supabase.rpc('diary_version');
       const v = vErr ? null : version;
       if (!force && v && v === versionRef.current) return;
-      const { entries, details, reactions, answers } = await syncDiary(userId, scopeRef.current);
-      setRaw(await decryptAll({ entries, details, reactions, answers }, keysRef.current, userId));
+      setRaw(await decryptAll(await syncDiary(userId, scopeRef.current), keysRef.current, userId));
       versionRef.current = v;
       setError(null);
     } catch (e) {
@@ -96,7 +101,7 @@ export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange, scope 
     if (!userId || !keys) return;
     reload();
     const channel = supabase.channel('goodmood-' + userId);
-    for (const table of ['entries', 'entry_details', 'reactions', 'daily_answers']) {
+    for (const table of ['entries', 'entry_details', 'reactions', 'daily_answers', 'sleep_reports']) {
       channel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => {
         scheduleReload();
         const rec = payload.new;
@@ -139,7 +144,7 @@ export function useDiary(userId, keys, { onRemoteEvent, onProfilesChange, scope 
       .sort((a, b) => (a.day === b.day ? a.created_at.localeCompare(b.created_at) : a.day.localeCompare(b.day)));
   }, [raw]);
 
-  return { entries, answers: raw.answers, failed: raw.failed, loading, error, reload };
+  return { entries, answers: raw.answers, sleep: raw.sleep, failed: raw.failed, loading, error, reload };
 }
 
 /** Сохранить запись. Всё шифруется здесь, до отправки на сервер. */

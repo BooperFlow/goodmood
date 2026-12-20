@@ -11,6 +11,7 @@ import dev.goodmood.data.CoupleState
 import dev.goodmood.data.Details
 import dev.goodmood.data.DiaryData
 import dev.goodmood.data.Entry
+import dev.goodmood.data.SleepSync
 import dev.goodmood.update.UpdateInfo
 import dev.goodmood.update.Updater
 import dev.goodmood.work.SyncWorker
@@ -51,6 +52,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun savedInvite(code: String?) = repo.savedInvite(code)
     val entries: List<Entry> get() = diary.entries
     val answers: List<Answer> get() = diary.answers
+    val sleep: List<dev.goodmood.data.SleepReport> get() = diary.sleep
 
     private var knownIds: Set<String>? = null
     private var lastVersion: String? = null
@@ -62,11 +64,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (!silent) loading = true
             try {
                 // Экономно: сначала спрашиваем версию (несколько байт); если ничего не менялось — не качаем дневник
+                val sentSleep = if (repo.keys != null) checkSleep() else false
                 val version = repo.diaryVersion()
-                if (silent && version != null && version == lastVersion && couple != null) return@launch
+                if (silent && !sentSleep && version != null && version == lastVersion && couple != null) return@launch
                 val c = repo.loadCouple()
                 couple = c
                 syncTimezone(c)
+                if (repo.keys != null && !sentSleep) checkSleep()
                 if (c.me.coupleId != null) {
                     val d = repo.loadDiary()
                     announceRemote(d, c)
@@ -87,16 +91,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var lastSleepCheck = 0L
+
+    /** Сон из Health Connect: не чаще раза в 10 минут; true — отправлен новый отчёт */
+    private suspend fun checkSleep(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastSleepCheck < 10 * 60 * 1000) return false
+        lastSleepCheck = now
+        return runCatching { SleepSync.run(g, repo) }.getOrNull() != null
+    }
+
     private fun announceRemote(d: DiaryData, c: CoupleState) {
         val p = c.partner ?: return
         val ids = d.entries.map { it.id }.toSet() + d.entries.flatMap { e -> e.reactions.map { it.id } } +
-            d.answers.map { it.id }
+            d.answers.map { it.id } + d.sleep.mapNotNull { it.id }
         val prev = knownIds
         knownIds = ids
         if (prev == null) return
         d.entries.filter { it.userId == p.id && it.id !in prev }.forEach { _ -> toast("${p.displayName}: новая запись") }
         d.entries.flatMap { it.reactions }.filter { it.userId == p.id && it.id !in prev }
             .forEach { toast("${p.displayName} ${reactionEmoji(it.kind)}") }
+        d.sleep.filter { it.userId == p.id && it.id !in prev }
+            .forEach { toast("${p.displayName} поспал(а) ${dev.goodmood.data.fmtMinutes(it.asleepMin)} 😴") }
     }
 
     private suspend fun syncTimezone(c: CoupleState) {
@@ -157,6 +173,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             SyncWorker.cancel(g)
             sb.signOut()
             repo.signOutLocal()
+            SleepSync.clear(g)
             lastVersion = null
             needsUnlock = false
             WidgetData.clear(g)
@@ -200,6 +217,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val o = JSONObject()
         pairs.forEach { (k, v) -> o.put(k, v ?: JSONObject.NULL) }
         repo.updateProfile(o)
+    }
+
+    // ---------- Сон ----------
+
+    fun setSleepSharing(on: Boolean) {
+        SleepSync.setEnabled(g, on)
+        if (on) sendSleepNow(quietIfEmpty = true)
+    }
+
+    fun sendSleepNow(quietIfEmpty: Boolean = false) = act {
+        val r = SleepSync.sendNow(g, repo)
+        when {
+            r != null -> toast("Отчёт о сне отправлен: ${dev.goodmood.data.fmtMinutes(r.asleepMin)}")
+            !quietIfEmpty -> toast("За эту ночь сна в Health Connect пока нет. Проверь, что приложение часов передаёт туда сон")
+        }
     }
 
     // ---------- Обновления ----------

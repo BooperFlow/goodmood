@@ -4,6 +4,7 @@ import { activeDays, needsSupport, weeklySummary, round1 } from '../lib/stats.js
 import EntryCard from '../components/EntryCard.jsx';
 import { Empty, PersonDot, useApp } from '../components/ui.jsx';
 import InviteBox from '../components/InviteBox.jsx';
+import SleepCard from '../components/SleepCard.jsx';
 
 function greeting() {
   const h = new Date().getHours();
@@ -66,6 +67,8 @@ export default function Today() {
           )}
         </section>
       )}
+
+      <SleepCard />
 
       {support && (
         <section className="card support">

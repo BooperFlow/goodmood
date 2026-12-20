@@ -54,7 +54,20 @@ export function monthMatrix(year, month) {
   return cells;
 }
 
-export const questionFor = (day) => {
-  const idx = Math.floor(parseDay(day).getTime() / 86400000 + 0.5);
-  return QUESTIONS[((idx % QUESTIONS.length) + QUESTIONS.length) % QUESTIONS.length];
+/**
+ * Вопрос дня. «Эпохи»: [с какого дня (дни с 1970-01-01), сколько первых вопросов, перемешивать ли].
+ * До 21.12.2026 — 40 вопросов по кругу (так история ответов показывает те же вопросы).
+ * С 21.12.2026 — все вопросы в перемешанном порядке, без повторов, пока список не кончится.
+ * Добавляя вопросы: дописывать в КОНЕЦ shared/questions.json и добавлять новую эпоху с завтрашнего дня.
+ * Та же формула на Android: data/Dates.kt → question.
+ */
+export const QUESTION_ERAS = [[-1e9, 40, false], [20808, 351, true]];
+const mod = (a, n) => ((a % n) + n) % n;
+export const questionIndex = (day) => {
+  const e = Math.floor(parseDay(day).getTime() / 86400000 + 0.5); // дни с эпохи (как toEpochDay)
+  let era = QUESTION_ERAS[0];
+  for (const x of QUESTION_ERAS) if (e >= x[0]) era = x;
+  const [, n, shuffle] = era;
+  return shuffle ? mod(e * 7919 + 13, n) : mod(e, n);
 };
+export const questionFor = (day) => QUESTIONS[questionIndex(day)];

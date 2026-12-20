@@ -20,7 +20,13 @@ import dev.goodmood.AppViewModel
 import dev.goodmood.Tab
 import dev.goodmood.data.Dates
 import dev.goodmood.data.Entry
+import dev.goodmood.data.SleepReport
+import dev.goodmood.data.SleepSync
 import dev.goodmood.data.Stats
+import dev.goodmood.data.fmtMinutes
+import dev.goodmood.data.sleepMark
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import java.time.LocalTime
 
 @Composable
@@ -59,6 +65,8 @@ fun TodayScreen(vm: AppViewModel, openForm: (FormArgs) -> Unit, openTab: (Tab) -
         }
     }
 
+    SleepCard(vm, openTab)
+
     if (Stats.needsSupport(vm.entries, vm.userId)) GmCard(color = ex.cool) {
         Text("Похоже, последние дни даются тяжело 🫂", fontWeight = FontWeight.Bold)
         Text("Ты не обязан(а) справляться в одиночку. Поговори с близким человеком или со специалистом. Если совсем тяжело, позвони на телефон доверия в своей стране: там помогают бесплатно и анонимно.")
@@ -87,4 +95,47 @@ fun TodayScreen(vm: AppViewModel, openForm: (FormArgs) -> Unit, openTab: (Tab) -
 fun EntryItem(vm: AppViewModel, e: Entry, openForm: (FormArgs) -> Unit) {
     val c = vm.couple ?: return
     EntryCard(e, vm.userId, c.me, c.partner, onEdit = { openForm(FormArgs(entry = it)) }, onReact = vm::toggleReaction)
+}
+
+/** Сон прошлой ночи: мой и партнёра (из Health Connect, см. data/Sleep.kt) */
+@Composable
+fun SleepCard(vm: AppViewModel, openTab: (Tab) -> Unit) {
+    val c = vm.couple ?: return
+    val today = Dates.today()
+    val yesterday = Dates.addDays(today, -1)
+    fun last(uid: String?) = uid?.let { u ->
+        vm.sleep.firstOrNull { it.userId == u && it.day == today } ?: vm.sleep.firstOrNull { it.userId == u && it.day == yesterday }
+    }
+    val mine = last(vm.userId)
+    val theirs = last(c.partner?.id)
+    val ctx = LocalContext.current
+    if (mine == null && theirs == null) {
+        // Подсказка, пока сон не подключён (утром, чтобы не мозолить глаза весь день)
+        if (!SleepSync.enabled(ctx) && LocalTime.now().hour < 13) GmCard(onClick = { openTab(Tab.Settings) }) {
+            Muted("Сон 😴")
+            Text("Делись сном с часов автоматически: Mi Fitness, Samsung Health и др.", fontWeight = FontWeight.SemiBold)
+            Muted("Подключить в настройках →")
+        }
+        return
+    }
+    GmCard {
+        H2("Сон 😴")
+        mine?.let { SleepRow("Я", c.me.color, it) }
+        theirs?.let { SleepRow(c.partner!!.displayName, c.partner.color, it) }
+    }
+}
+
+@Composable
+private fun SleepRow(who: String, color: String, r: SleepReport) {
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.padding(top = 5.dp)) { PersonDot(color, 10) }
+        Column {
+            Text("$who: ${sleepMark(r.asleepMin)} ${fmtMinutes(r.asleepMin)}  ·  ${Dates.time(r.start)}–${Dates.time(r.end)}", fontWeight = FontWeight.SemiBold)
+            val stages = listOfNotNull(
+                r.deepMin?.let { "глубокий ${fmtMinutes(it)}" }, r.lightMin?.let { "лёгкий ${fmtMinutes(it)}" },
+                r.remMin?.let { "REM ${fmtMinutes(it)}" }, r.awakeMin?.takeIf { it > 0 }?.let { "пробуждения ${fmtMinutes(it)}" },
+            )
+            if (stages.isNotEmpty()) Muted(stages.joinToString(" · "), size = 13)
+        }
+    }
 }

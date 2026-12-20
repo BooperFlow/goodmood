@@ -19,6 +19,9 @@ import dev.goodmood.GoodMoodApp
 import dev.goodmood.MainActivity
 import dev.goodmood.R
 import dev.goodmood.data.Dates
+import dev.goodmood.data.SleepSync
+import dev.goodmood.data.fmtMinutes
+import dev.goodmood.data.sleepMark
 import dev.goodmood.data.objects
 import dev.goodmood.data.toReaction
 import dev.goodmood.ui.reactionEmoji
@@ -43,9 +46,15 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val last = prefs.getString("last_check", null)?.let { Instant.parse(it) }
 
         return try {
+            // Сон из Health Connect (только если есть разрешение на чтение в фоне)
+            val sentSleep = runCatching {
+                if (app.repo.keys == null) app.repo.loadCouple()
+                SleepSync.run(applicationContext, app.repo, background = true)
+            }.getOrNull() != null
+
             // Экономно: если версия дневника не менялась — новых записей, реакций и ответов нет
             val version = app.repo.diaryVersion()
-            val unchanged = version != null && version == prefs.getString("version", null) && last != null
+            val unchanged = !sentSleep && version != null && version == prefs.getString("version", null) && last != null
 
             if (!unchanged) {
                 val state = app.repo.loadCouple()
@@ -71,6 +80,22 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                             .objects().map { it.toReaction() }
                         if (reactions.isNotEmpty()) {
                             notify(1003, name, reactions.joinToString(" ") { reactionEmoji(it.kind) } + " на твою запись")
+                        }
+                    }
+
+                    // Отчёт партнёра о сне (расшифровываем здесь же, на телефоне)
+                    if (SleepSync.notifyPartner(applicationContext) && prefs.getString("sleep_notified", null) != Dates.today()) {
+                        val rows = runCatching {
+                            sb.select("sleep_reports", mapOf("user_id" to "eq.${partner.id}", "created_at" to "gt.$since")).objects()
+                        }.getOrDefault(emptyList())
+                        rows.mapNotNull(app.repo::openSleep).maxByOrNull { it.day }?.let { r ->
+                            val extra = listOfNotNull(
+                                r.deepMin?.let { "глубокий ${fmtMinutes(it)}" },
+                                r.source?.let { "из $it" },
+                            ).joinToString(", ")
+                            notify(1006, "$name проснулся(ась) ${sleepMark(r.asleepMin)}",
+                                "Сон: ${fmtMinutes(r.asleepMin)}" + if (extra.isNotEmpty()) " ($extra)" else "")
+                            prefs.edit().putString("sleep_notified", Dates.today()).apply()
                         }
                     }
 

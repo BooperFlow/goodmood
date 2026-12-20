@@ -10,12 +10,14 @@ import java.io.File
  * С сервера качается только новое/изменённое; удаления — по «надгробиям».
  */
 class SyncCache(private val context: Context, private val sb: Supabase) {
-    private data class T(val name: String, val col: String, val key: String)
+    /** optional — таблица из новой миграции: если её ещё нет на сервере, просто пропускаем */
+    private data class T(val name: String, val col: String, val key: String, val optional: Boolean = false)
     private val tables = listOf(
         T("entries", "updated_at", "id"),
         T("entry_details", "updated_at", "entry_id"),
         T("reactions", "created_at", "id"),
         T("daily_answers", "updated_at", "id"),
+        T("sleep_reports", "updated_at", "id", optional = true),
     )
     private val overlapMs = 2 * 60 * 1000L
     private val maxAgeMs = 60L * 24 * 3600 * 1000
@@ -37,7 +39,14 @@ class SyncCache(private val context: Context, private val sb: Supabase) {
         return sb.select(table, q).objects()
     }
 
-    class Raw(val entries: List<JSONObject>, val details: List<JSONObject>, val reactions: List<JSONObject>, val answers: List<JSONObject>)
+    private suspend fun fetchT(t: T, since: String? = null, extraOr: String? = null): List<JSONObject> =
+        if (!t.optional) fetch(t.name, t.col, t.key, since, extraOr)
+        else runCatching { fetch(t.name, t.col, t.key, since, extraOr) }.getOrDefault(emptyList())
+
+    class Raw(
+        val entries: List<JSONObject>, val details: List<JSONObject>, val reactions: List<JSONObject>,
+        val answers: List<JSONObject>, val sleep: List<JSONObject>,
+    )
 
     suspend fun sync(uid: String, scope: String): Raw {
         val now = System.currentTimeMillis()
@@ -53,7 +62,7 @@ class SyncCache(private val context: Context, private val sb: Supabase) {
             val lastTomb = latest?.getOrNull()?.objects()?.firstOrNull()?.optString("deleted_at")?.ifBlank { null } ?: epoch
             c = JSONObject().put("scope", scope).put("rows", JSONObject()).put("cursor", JSONObject().put("tombstones", lastTomb))
             for (t in tables) {
-                val rows = fetch(t.name, t.col, t.key)
+                val rows = fetchT(t)
                 c.getJSONObject("rows").put(t.name, JSONObject().apply { rows.forEach { put(it.getString(t.key), it) } })
                 rows.fold(null as String?) { m, r -> later(m, r.optString(t.col)) }?.let { c.getJSONObject("cursor").put(t.name, it) }
             }
@@ -76,8 +85,8 @@ class SyncCache(private val context: Context, private val sb: Supabase) {
                 val since = cursor.optString(t.name).ifBlank { null }?.let(::minus) ?: epoch
                 // Ответ партнёра виден только после своего — последние дни перепроверяем всегда
                 val extraOr = if (t.name == "daily_answers") "day.gte.\"${Dates.addDays(Dates.today(), -2)}\"" else null
-                val target = rows.getJSONObject(t.name)
-                for (r in fetch(t.name, t.col, t.key, since, extraOr)) {
+                val target = rows.optJSONObject(t.name) ?: JSONObject().also { rows.put(t.name, it) } // кэш старой версии
+                for (r in fetchT(t, since, extraOr)) {
                     target.put(r.getString(t.key), r)
                     cursor.put(t.name, later(cursor.optString(t.name).ifBlank { null }, r.optString(t.col)))
                 }
@@ -86,8 +95,8 @@ class SyncCache(private val context: Context, private val sb: Supabase) {
         c.put("syncedAt", now)
         if (incremental) runCatching { file(uid).writeText(c.toString()) }
         val rows = c.getJSONObject("rows")
-        fun list(t: String) = rows.getJSONObject(t).let { o -> o.keys().asSequence().map { o.getJSONObject(it) }.toList() }
-        return Raw(list("entries"), list("entry_details"), list("reactions"), list("daily_answers"))
+        fun list(t: String) = rows.optJSONObject(t)?.let { o -> o.keys().asSequence().map { o.getJSONObject(it) }.toList() }.orEmpty()
+        return Raw(list("entries"), list("entry_details"), list("reactions"), list("daily_answers"), list("sleep_reports"))
     }
 
     /** Сырые зашифрованные строки из кэша — для резервной копии */

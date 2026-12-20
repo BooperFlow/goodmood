@@ -187,6 +187,9 @@ code { background: var(--empty); padding: 1px 5px; border-radius: 6px; }
 .invite-code.inline { font-size: 18px; letter-spacing: .15em; }
 .partner-card { display: flex; align-items: center; gap: 10px; }
 .partner-card p { margin: 0; }
+.sleep-card h2 { margin-top: 0; }
+.sleep-row { display: flex; align-items: baseline; gap: 10px; margin-top: 8px; }
+.sleep-row p { margin: 0; }
 .mini-mood { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 3px; vertical-align: -2px; }
 .question-teaser { text-align: left; display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .question-teaser b { font-size: 17px; }

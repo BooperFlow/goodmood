@@ -40,9 +40,20 @@ object Dates {
         if (it.endsWith("+00:00")) it.dropLast(6) + "Z" else it
     }
 
-    /** Вопрос дня: тот же индекс, что и в вебе (дни с эпохи по модулю) */
-    fun question(day: String): String {
-        val idx = parse(day).toEpochDay()
-        return QUESTIONS[Math.floorMod(idx, QUESTIONS.size.toLong()).toInt()]
+    /**
+     * Вопрос дня — та же формула, что в вебе (src/lib/dates.js → questionIndex).
+     * Эпохи: с какого дня, сколько первых вопросов, перемешивать ли. До 21.12.2026 —
+     * 40 вопросов по кругу (история не меняется), дальше — все вперемешку без повторов.
+     */
+    private data class Era(val from: Long, val count: Int, val shuffle: Boolean)
+    private val ERAS = listOf(Era(Long.MIN_VALUE, 40, false), Era(20808, 351, true))
+
+    fun questionIndex(day: String): Int {
+        val e = parse(day).toEpochDay()
+        val era = ERAS.last { e >= it.from }
+        return if (era.shuffle) Math.floorMod(e * 7919 + 13, era.count.toLong()).toInt()
+        else Math.floorMod(e, era.count.toLong()).toInt()
     }
+
+    fun question(day: String): String = QUESTIONS[questionIndex(day)]
 }

@@ -13,7 +13,10 @@ const TABLES = [
   ['entry_details', 'updated_at', 'entry_id'],
   ['reactions', 'created_at', 'id'],
   ['daily_answers', 'updated_at', 'id'],
+  ['sleep_reports', 'updated_at', 'id'],
 ];
+// Таблицы из новых миграций: если на сервере их ещё нет — просто пропускаем
+const OPTIONAL = new Set(['sleep_reports']);
 const OVERLAP_MS = 2 * 60 * 1000;          // перекрытие окна — чтобы не потерять строки на границе
 const MAX_AGE_MS = 60 * 24 * 3600 * 1000;  // надгробия живут 90 дней; после 60 — полная загрузка
 const EPOCH = '1970-01-01T00:00:00.000Z';
@@ -65,7 +68,7 @@ export async function syncDiary(uid, scope) {
   if (!cacheOk) {
     c = { scope, rows: {}, cursor: { tombstones: latest.data?.[0]?.deleted_at ?? EPOCH }, syncedAt: now };
     for (const [t, col, key] of TABLES) {
-      const rows = await fetchRows(t, col, key);
+      const rows = await fetchRows(t, col, key).catch((e) => { if (OPTIONAL.has(t)) return []; throw e; });
       c.rows[t] = Object.fromEntries(rows.map((r) => [r[key], r]));
       c.cursor[t] = rows.reduce((m, r) => later(m, r[col]), null);
     }
@@ -85,7 +88,9 @@ export async function syncDiary(uid, scope) {
       const since = c.cursor[t] ? minus(c.cursor[t]) : EPOCH;
       // Ответ партнёра становится виден только после своего — поэтому последние дни перепроверяем всегда
       const extraOr = t === 'daily_answers' ? `day.gte."${addDays(todayStr(), -2)}"` : undefined;
-      const rows = await fetchRows(t, col, key, { since, extraOr });
+      const rows = await fetchRows(t, col, key, { since, extraOr })
+        .catch((e) => { if (OPTIONAL.has(t)) return []; throw e; });
+      c.rows[t] ??= {}; // кэш от старой версии приложения
       for (const r of rows) { c.rows[t][r[key]] = r; c.cursor[t] = later(c.cursor[t], r[col]); }
     }
   }
@@ -96,5 +101,6 @@ export async function syncDiary(uid, scope) {
     details: Object.values(c.rows.entry_details),
     reactions: Object.values(c.rows.reactions),
     answers: Object.values(c.rows.daily_answers),
+    sleep: Object.values(c.rows.sleep_reports ?? {}),
   };
 }

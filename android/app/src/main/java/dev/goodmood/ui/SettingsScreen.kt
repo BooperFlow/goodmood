@@ -49,7 +49,7 @@ import dev.goodmood.widget.QuickMoodWidgetReceiver
 import dev.goodmood.widget.TodayWidgetReceiver
 
 @Composable
-private fun ToggleRow(label: String, hint: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun ToggleRow(label: String, hint: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onChange(!checked) }) {
         Column(Modifier.weight(1f)) {
             Text(label, fontSize = 15.sp)
@@ -153,6 +153,8 @@ fun SettingsScreen(vm: AppViewModel, showAgreement: () -> Unit) {
             if (me.reminderTime != null) TextButton({ vm.updateProfile("reminder_time" to null) }) { Text("✕") }
         }
     }
+
+    SleepSettings(vm)
 
     GmCard {
         H2("Пара")

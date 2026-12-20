@@ -141,6 +141,7 @@ function Main({ user, master, logout }) {
     if (table === 'entries') toast(`${name}: новая запись`);
     if (table === 'reactions') toast(`${name} ${reactionEmoji(rec.kind)}`);
     if (table === 'daily_answers') toast(`${name} ответил(а) на вопрос дня`);
+    if (table === 'sleep_reports') toast(`${name} поделился(ась) отчётом о сне 😴`);
   }, [toast]);
 
   const diary = useDiary(profile?.couple_id ? user.id : null, keys?.couple ? keys : null, {
@@ -160,14 +161,14 @@ function Main({ user, master, logout }) {
 
   const ctx = useMemo(() => ({
     user, profile, partner, couple, keys, logout,
-    entries: diary.entries, answers: diary.answers,
+    entries: diary.entries, answers: diary.answers, sleep: diary.sleep,
     toast, reloadProfiles, setTab,
     openForm: (f) => setForm(f),
     openDay: (d) => setDay(d),
     showAgreement: () => setAgreementOpen(true),
     installPrompt: installEvt ? async () => { installEvt.prompt(); await installEvt.userChoice; setInstallEvt(null); } : null,
     appVersion: __APP_VERSION__,
-  }), [user, profile, partner, couple, keys, logout, diary.entries, diary.answers, toast, reloadProfiles, installEvt]);
+  }), [user, profile, partner, couple, keys, logout, diary.entries, diary.answers, diary.sleep, toast, reloadProfiles, installEvt]);
 
   if (loadError) {
     return (
