@@ -1,4 +1,4 @@
-// Отчёты о сне. Источники: архив Samsung Health (src/lib/samsung.js) и Health Connect на Android.
+// Отчёты о сне. Источники: архивы Samsung Health / Zepp Life (src/lib/healthImport.js) и Health Connect на Android.
 // Формат отчёта (тот же на Android: data/Sleep.kt):
 // {start, end, asleep_min, deep_min, light_min, rem_min, awake_min, source, score}
 // day — дата пробуждения.

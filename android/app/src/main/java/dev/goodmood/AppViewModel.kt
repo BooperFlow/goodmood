@@ -262,8 +262,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun importSamsungZip(uri: android.net.Uri) = importNights {
-        getApplication<Application>().contentResolver.openInputStream(uri)?.use { dev.goodmood.data.SamsungImport.nightsFromZip(it) }
+    fun importHealthFile(uri: android.net.Uri) = importNights {
+        getApplication<Application>().contentResolver.openInputStream(uri)?.use { dev.goodmood.data.HealthImport.nightsFromFile(it) }
             ?: throw dev.goodmood.data.ApiException("Не получилось открыть файл")
     }
 

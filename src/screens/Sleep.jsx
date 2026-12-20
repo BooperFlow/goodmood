@@ -3,7 +3,7 @@ import { moodColor } from '../lib/constants.js';
 import { formatDayShort } from '../lib/dates.js';
 import { round1 } from '../lib/stats.js';
 import { fmtClock, fmtMin, sleepStats } from '../lib/sleep.js';
-import { nightsFromSamsungZip } from '../lib/samsung.js';
+import { nightsFromFile } from '../lib/healthImport.js';
 import { saveSleepReports } from '../lib/data.js';
 import { humanError } from '../lib/supabase.js';
 import SleepCard from '../components/SleepCard.jsx';
@@ -30,7 +30,7 @@ export default function Sleep() {
 
       {st.count === 0 ? (
         <Empty>{who === 'me'
-          ? 'Данных о сне пока нет. Загрузи архив Samsung Health: «Ещё» → «Данные о сне».'
+          ? 'Данных о сне пока нет. Загрузи архив Samsung Health или Zepp Life: «Ещё» → «Данные о сне».'
           : `${pname} пока не делился(ась) сном.`}</Empty>
       ) : <SleepStatsView st={st} isMe={who === 'me'} />}
 
@@ -103,7 +103,7 @@ export function SamsungImport() {
     e.target.value = '';
     if (!f) return;
     try {
-      const n = nightsFromSamsungZip(await f.arrayBuffer());
+      const n = nightsFromFile(f.name, await f.arrayBuffer());
       if (!n.length) throw new Error('В архиве не нашлось ни одной ночи');
       setNights(n);
     } catch (err) {
@@ -127,18 +127,22 @@ export function SamsungImport() {
   return (
     <section className="card">
       <h2>Данные о сне 😴</h2>
-      <p className="muted small">Загрузи архив Samsung Health — сон появится во вкладке «Сон» вместе со статистикой.</p>
+      <p className="muted small">Загрузи выгрузку из приложения часов — сон появится во вкладке «Сон» вместе со статистикой.</p>
       {!nights ? (
         <>
+          <p><b>Samsung Health</b></p>
           <ol className="steps">
             <li>Samsung Health → ☰ или ⋮ → <b>Настройки</b> → <b>Скачать персональные данные</b>.</li>
-            <li>Найди папку «Samsung Health» в «Загрузках» (Мои файлы → Загрузки).</li>
-            <li>Долгое нажатие на папку → ⋮ → <b>Сжать</b> (ZIP).</li>
-            <li>Выбери этот ZIP здесь.</li>
+            <li>Мои файлы → Загрузки → папка «Samsung Health»: долгое нажатие → ⋮ → <b>Сжать</b> (ZIP).</li>
+          </ol>
+          <p><b>Zepp Life</b></p>
+          <ol className="steps">
+            <li>Zepp Life → Профиль → <b>Настройки</b> → <b>Аккаунт</b> → <b>Экспорт данных</b>, отметь «Сон».</li>
+            <li>Скачай архив. Если он под паролем — распакуй (пароль покажет Zepp Life) и выбери файл <b>SLEEP_….csv</b> из папки SLEEP.</li>
           </ol>
           <label className="btn primary wide">
-            Выбрать ZIP-архив
-            <input type="file" accept=".zip,application/zip" onChange={onFile} hidden />
+            Выбрать ZIP или CSV
+            <input type="file" accept=".zip,.csv,application/zip,text/csv" onChange={onFile} hidden />
           </label>
           <p className="hint">Архив читается прямо на устройстве, на сервер уходят только зашифрованные отчёты о сне. Повторная загрузка ничего не задвоит.</p>
         </>

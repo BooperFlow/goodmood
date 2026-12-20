@@ -140,20 +140,23 @@ private fun Stat(value: String, label: String) {
 
 @Composable
 fun SamsungImportCard(vm: AppViewModel) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importSamsungZip) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importHealthFile) }
     GmCard {
         H2("Данные о сне 😴")
-        Text("Загрузить из Samsung Health", fontWeight = FontWeight.SemiBold)
+        Muted("Загрузи выгрузку из приложения часов — сон появится во вкладке «Сон» вместе со статистикой.", size = 13)
+        Text("Samsung Health", fontWeight = FontWeight.SemiBold)
         Muted("1. Samsung Health → ☰ или ⋮ → Настройки → Скачать персональные данные.\n" +
-            "2. Мои файлы → Загрузки → папка «Samsung Health».\n" +
-            "3. Долгое нажатие на папку → ⋮ → Сжать (ZIP).\n" +
-            "4. Нажми кнопку ниже и выбери этот ZIP.", size = 13)
+            "2. Мои файлы → Загрузки → папка «Samsung Health»: долгое нажатие → ⋮ → Сжать (ZIP).", size = 13)
+        Text("Zepp Life", fontWeight = FontWeight.SemiBold)
+        Muted("1. Zepp Life → Профиль → Настройки → Аккаунт → Экспорт данных, отметь «Сон».\n" +
+            "2. Скачай архив. Если он под паролем — распакуй (пароль покажет Zepp Life) и выбери файл SLEEP_….csv из папки SLEEP.", size = 13)
         val busy = vm.sleepImport
         if (busy != null) {
             Muted(busy, size = 13)
             LinearProgressIndicator(Modifier.fillMaxWidth())
-        } else Button(onClick = { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
-            modifier = Modifier.fillMaxWidth()) { Text("Выбрать ZIP-архив") }
+        } else Button(onClick = { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream",
+            "text/csv", "text/comma-separated-values", "text/plain")) },
+            modifier = Modifier.fillMaxWidth()) { Text("Выбрать ZIP или CSV") }
         Muted("Архив читается на телефоне, на сервер уходят только зашифрованные отчёты о сне. Повторная загрузка ничего не задвоит.", size = 12)
     }
 }

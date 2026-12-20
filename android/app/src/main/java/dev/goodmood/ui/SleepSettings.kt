@@ -62,6 +62,7 @@ fun SleepSettings(vm: AppViewModel) {
                 }, modifier = Modifier.fillMaxWidth()) { Text("Подключить сон") }
                 Muted("Сначала включи передачу сна в Health Connect в приложении часов:\n" +
                     "• Mi Fitness: Профиль → Health Connect → включить, разрешить «Сон»\n" +
+                    "• Zepp Life: Профиль → Добавить аккаунты → Health Connect, если такой пункт есть (иначе загружай выгрузку выше)\n" +
                     "• Samsung Health: Настройки → Health Connect → разрешить «Сон»", size = 12)
             }
             else -> {
