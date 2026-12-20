@@ -171,6 +171,9 @@ fun SettingsScreen(vm: AppViewModel, showAgreement: () -> Unit) {
         TextButton(onClick = { confirmLeave = true }) { Text("Выйти из пары", color = MaterialTheme.colorScheme.error) }
     }
 
+    SamsungImportCard(vm)
+    SleepSettings(vm)
+
     GmCard {
         H2("Резервная копия")
         Muted("Файл зашифрован — его можно хранить где угодно и отправлять партнёру. Если твои записи пропадут с сервера, открой свою копию или копию партнёра: твои записи вернутся.", size = 12)

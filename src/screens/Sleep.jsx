@@ -30,11 +30,10 @@ export default function Sleep() {
 
       {st.count === 0 ? (
         <Empty>{who === 'me'
-          ? 'Данных о сне пока нет. Загрузи архив Samsung Health ниже или подключи сон в Android-приложении.'
+          ? 'Данных о сне пока нет. Загрузи архив Samsung Health: «Ещё» → «Данные о сне».'
           : `${pname} пока не делился(ась) сном.`}</Empty>
       ) : <SleepStatsView st={st} isMe={who === 'me'} />}
 
-      {who === 'me' && <SamsungImport />}
     </div>
   );
 }
@@ -93,7 +92,7 @@ function SleepStatsView({ st, isMe }) {
   );
 }
 
-function SamsungImport() {
+export function SamsungImport() {
   const { user, keys, toast } = useApp();
   const [nights, setNights] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -127,7 +126,8 @@ function SamsungImport() {
 
   return (
     <section className="card">
-      <h2>Загрузить из Samsung Health</h2>
+      <h2>Данные о сне 😴</h2>
+      <p className="muted small">Загрузи архив Samsung Health — сон появится во вкладке «Сон» вместе со статистикой.</p>
       {!nights ? (
         <>
           <ol className="steps">

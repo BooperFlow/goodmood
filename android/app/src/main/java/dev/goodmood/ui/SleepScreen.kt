@@ -48,14 +48,10 @@ fun SleepScreen(vm: AppViewModel) {
     if (who == "me") SleepAnalysisCard(vm)
 
     if (st.count == 0) EmptyText(
-        if (who == "me") "Данных о сне пока нет. Загрузи архив Samsung Health ниже или подключи Health Connect."
+        if (who == "me") "Данных о сне пока нет. Загрузи архив Samsung Health: «Ещё» → «Данные о сне»."
         else "$pname пока не делился(ась) сном."
     ) else SleepStatsView(st)
 
-    if (who == "me") {
-        SamsungImportCard(vm)
-        SleepSettings(vm)
-    }
 }
 
 @Composable
@@ -143,10 +139,11 @@ private fun Stat(value: String, label: String) {
 }
 
 @Composable
-private fun SamsungImportCard(vm: AppViewModel) {
+fun SamsungImportCard(vm: AppViewModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importSamsungZip) }
     GmCard {
-        H2("Загрузить из Samsung Health")
+        H2("Данные о сне 😴")
+        Text("Загрузить из Samsung Health", fontWeight = FontWeight.SemiBold)
         Muted("1. Samsung Health → ☰ или ⋮ → Настройки → Скачать персональные данные.\n" +
             "2. Мои файлы → Загрузки → папка «Samsung Health».\n" +
             "3. Долгое нажатие на папку → ⋮ → Сжать (ZIP).\n" +

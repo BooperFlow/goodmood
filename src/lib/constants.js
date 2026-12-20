@@ -41,5 +41,13 @@ export const VISIBILITY = [
 
 export const PROFILE_COLORS = ['#8B7CF6', '#E8618C', '#2FA394', '#EE9234', '#4A8BE6', '#C8553D'];
 
+/** Цвета людей для записей: если оба выбрали один цвет, партнёру — другой (та же логика на Android) */
+export function personColors(me, partner) {
+  const m = me?.color ?? PROFILE_COLORS[0];
+  let p = partner?.color ?? '#999999';
+  if (p.toLowerCase() === m.toLowerCase()) p = PROFILE_COLORS.find((c) => c.toLowerCase() !== m.toLowerCase());
+  return { me: m, partner: p };
+}
+
 // Вопросы дня — общий список с Android: shared/questions.json
 export { default as QUESTIONS } from '../../shared/questions.json';

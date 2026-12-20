@@ -9,6 +9,7 @@ import { setTheme } from '../lib/theme.js';
 import InviteBox from '../components/InviteBox.jsx';
 import { backupFileName, makeBackup, restoreBackup } from '../lib/backup.js';
 import { Segmented, useApp } from '../components/ui.jsx';
+import { SamsungImport } from './Sleep.jsx';
 
 function Toggle({ label, hint, checked, onChange, disabled }) {
   return (
@@ -200,6 +201,8 @@ export default function Settings() {
         <button className="btn ghost" onClick={showAgreement}>Наши договорённости</button>
         <button className="btn danger ghost" onClick={leave}>Выйти из пары</button>
       </section>
+
+      <SamsungImport />
 
       <section className="card form">
         <h2>Резервная копия</h2>

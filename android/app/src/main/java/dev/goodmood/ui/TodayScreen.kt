@@ -113,10 +113,10 @@ fun SleepCard(vm: AppViewModel, openTab: (Tab) -> Unit) {
     val ctx = LocalContext.current
     if (mine == null && theirs == null) {
         // Подсказка, пока сон не подключён (утром, чтобы не мозолить глаза весь день)
-        if (!SleepSync.enabled(ctx) && LocalTime.now().hour < 13) GmCard(onClick = { openTab(Tab.Sleep) }) {
+        if (!SleepSync.enabled(ctx) && LocalTime.now().hour < 13) GmCard(onClick = { openTab(Tab.Settings) }) {
             Muted("Сон 😴")
             Text("Как сон влияет на настроение? Загрузи данные из Samsung Health", fontWeight = FontWeight.SemiBold)
-            Muted("Открыть «Сон» →")
+            Muted("«Ещё» → «Данные о сне» →")
         }
         return
     }

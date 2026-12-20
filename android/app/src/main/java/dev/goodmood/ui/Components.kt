@@ -168,7 +168,12 @@ fun EntryCard(
     val who = if (mine) me else partner
     val color = moodColor(entry.mood)
     val d = entry.details
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line),
+    // Плитка подкрашена цветом автора: мои и партнёра различаются с первого взгляда
+    val whoHex = personColors(me, partner).let { if (mine) it.first else it.second }
+    val whoColor = parseHex(whoHex)
+    val surface = MaterialTheme.colorScheme.surface
+    Surface(shape = RoundedCornerShape(18.dp), color = androidx.compose.ui.graphics.lerp(surface, whoColor, 0.14f),
+        border = BorderStroke(1.dp, androidx.compose.ui.graphics.lerp(ex.line, whoColor, 0.45f)),
         modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.height(IntrinsicSize.Min)) {
             Box(Modifier.width(6.dp).fillMaxHeight().background(color))
@@ -176,7 +181,7 @@ fun EntryCard(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(moodOf(entry.mood.toDouble()).label, Modifier.clip(RoundedCornerShape(50)).background(color)
                         .padding(horizontal = 10.dp, vertical = 3.dp), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2A2630))
-                    PersonDot(who?.color ?: "#999999")
+                    PersonDot(whoHex)
                     Text(if (mine) "Я" else who?.displayName ?: "Партнёр", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     Spacer(Modifier.weight(1f))
                     Muted(Dates.time(entry.createdAt), size = 13)

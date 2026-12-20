@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { moodColor, moodLabel, REACTIONS, VISIBILITY } from '../lib/constants.js';
+import { moodColor, moodLabel, personColors, REACTIONS, VISIBILITY } from '../lib/constants.js';
 import { formatTime } from '../lib/dates.js';
 import { toggleReaction } from '../lib/data.js';
 import { humanError } from '../lib/supabase.js';
@@ -12,6 +12,8 @@ export default function EntryCard({ entry, showDate }) {
   const who = mine ? profile : partner;
   const d = entry.details;
   const vis = VISIBILITY.find((v) => v.k === entry.visibility);
+  const colors = personColors(profile, partner);
+  const whoColor = mine ? colors.me : colors.partner;
 
   async function react(kind) {
     if (busy) return;
@@ -26,11 +28,11 @@ export default function EntryCard({ entry, showDate }) {
   }
 
   return (
-    <article className="entry-card" style={{ '--mood': moodColor(entry.mood) }}>
+    <article className="entry-card" style={{ '--mood': moodColor(entry.mood), '--who': whoColor }}>
       <header>
         <span className="mood-badge">{moodLabel(entry.mood)}</span>
         <span className="entry-who">
-          <PersonDot color={who?.color ?? '#999'} />
+          <PersonDot color={whoColor} />
           {mine ? 'Я' : who?.name || 'Партнёр'}
         </span>
         <span className="entry-time">

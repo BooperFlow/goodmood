@@ -54,6 +54,14 @@ fun parseHex(hex: String): Color = runCatching {
     Color(android.graphics.Color.parseColor(hex))
 }.getOrDefault(Color(0xFF8B7CF6))
 
+/** Цвета людей для записей: если оба выбрали один цвет, партнёру — другой (та же логика в вебе) */
+fun personColors(me: dev.goodmood.data.Profile, partner: dev.goodmood.data.Profile?): Pair<String, String> {
+    val m = me.color
+    var p = partner?.color ?: "#999999"
+    if (p.equals(m, ignoreCase = true)) p = PROFILE_COLORS.first { !it.equals(m, ignoreCase = true) }
+    return m to p
+}
+
 /** Вопросы дня — общий список с вебом: shared/questions.json (кладётся в APK как ресурс) */
 val QUESTIONS: List<String> by lazy {
     val txt = Dates::class.java.getResourceAsStream("/questions.json")!!.bufferedReader(Charsets.UTF_8).use { it.readText() }
