@@ -7,6 +7,7 @@ dist/
 .env.*
 !.env.example
 *.local
+*.local.md
 secrets*.env
 secrets/
 supabase/.temp/
